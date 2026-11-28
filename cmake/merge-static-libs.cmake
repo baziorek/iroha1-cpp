@@ -46,6 +46,8 @@ list(LENGTH libs nlibs)
 if(nlibs EQUAL 0)
     message(FATAL_ERROR "no static libraries found under ${BUILD_DIR}")
 endif()
+get_filename_component(out_dir "${OUTPUT_FILE}" DIRECTORY)
+file(MAKE_DIRECTORY "${out_dir}")
 message(STATUS "Merging ${nlibs} archives into ${OUTPUT_FILE}")
 
 if(MERGE_MODE STREQUAL "lib")
