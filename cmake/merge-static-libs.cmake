@@ -52,6 +52,10 @@ message(STATUS "Merging ${nlibs} archives into ${OUTPUT_FILE}")
 
 if(MERGE_MODE STREQUAL "lib")
     # MSVC: lib.exe /OUT merges archives in one step
+    if(NOT EXISTS "${MERGE_TOOL}")
+        message(FATAL_ERROR "merge tool not found: ${MERGE_TOOL}")
+    endif()
+    message(STATUS "Using merge tool: ${MERGE_TOOL}")
     execute_process(
         COMMAND "${MERGE_TOOL}" /NOLOGO /OUT:"${OUTPUT_FILE}" ${libs}
         RESULT_VARIABLE rc

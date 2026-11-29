@@ -262,6 +262,15 @@ list(REMOVE_DUPLICATES _iroha_static_libs)
 if(MSVC)
     set(_iroha_all_name "iroha_lib_all.lib")
     set(_iroha_merge_mode "lib")
+    # CMAKE_CXX_COMPILER_AR may be a bare tool name ("lib") that only
+    # resolves inside CMake's own archiver invocations; derive the full
+    # path from the compiler location instead — lib.exe sits next to cl.exe.
+    set(_iroha_merge_tool "${CMAKE_CXX_COMPILER_AR}")
+    if(NOT _iroha_merge_tool OR _iroha_merge_tool MATCHES "NOTFOUND"
+            OR NOT EXISTS "${_iroha_merge_tool}")
+        get_filename_component(_iroha_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set(_iroha_merge_tool "${_iroha_cl_dir}/lib.exe")
+    endif()
 else()
     set(_iroha_all_name "libiroha_all.a")
     set(_iroha_merge_mode "ar")
@@ -274,7 +283,7 @@ add_custom_command(
         -DBUILD_DIR=${CMAKE_BINARY_DIR}
         -DOUTPUT_FILE=${_iroha_all_output}
         -DMERGE_MODE=${_iroha_merge_mode}
-        -DMERGE_TOOL=${CMAKE_CXX_COMPILER_AR}
+        -DMERGE_TOOL=${_iroha_merge_tool}
         -DSTRIP_TOOL=${CMAKE_STRIP}
         -DCONFIG=$<CONFIG>
         -DDEFAULT_CONFIG=${CMAKE_BUILD_TYPE}
