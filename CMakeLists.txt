@@ -274,6 +274,7 @@ if(MSVC)
 else()
     set(_iroha_all_name "libiroha_all.a")
     set(_iroha_merge_mode "ar")
+    set(_iroha_merge_tool "${CMAKE_CXX_COMPILER_AR}")
 endif()
 set(_iroha_all_output "${CMAKE_BINARY_DIR}/lib/${_iroha_all_name}")
 
