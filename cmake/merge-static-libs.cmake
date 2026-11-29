@@ -57,7 +57,7 @@ if(MERGE_MODE STREQUAL "lib")
     endif()
     message(STATUS "Using merge tool: ${MERGE_TOOL}")
     execute_process(
-        COMMAND "${MERGE_TOOL}" /NOLOGO /OUT:"${OUTPUT_FILE}" ${libs}
+        COMMAND "${MERGE_TOOL}" /NOLOGO /OUT:${OUTPUT_FILE} ${libs}
         RESULT_VARIABLE rc
     )
     if(NOT rc EQUAL 0)
