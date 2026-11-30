@@ -21,7 +21,10 @@ if (Test-Path -LiteralPath $Archive) {
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$rootName = Split-Path -LiteralPath $StageDir -Leaf
+# NB: Split-Path -LiteralPath ... -Leaf is ambiguous in PowerShell 7
+# (LiteralPath and Leaf live in different parameter sets) — use .NET.
+$rootName = [System.IO.Path]::GetFileName(
+    $StageDir.TrimEnd('\', '/'))
 $stageFull = (Resolve-Path -LiteralPath $StageDir).Path
 
 $zip = [System.IO.Compression.ZipFile]::Open(
