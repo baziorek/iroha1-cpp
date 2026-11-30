@@ -23,3 +23,11 @@ target_link_libraries(grpc_retry_test
     test_client_factory
     test_logger
     )
+
+addtest(healthcheck_test healthcheck_test.cpp)
+target_link_libraries(healthcheck_test
+    endpoint
+    integration_framework
+    test_logger
+    Boost::boost
+    )
