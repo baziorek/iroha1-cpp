@@ -31,3 +31,9 @@ target_link_libraries(healthcheck_test
     test_logger
     Boost::boost
     )
+
+addtest(multi_node_test multi_node_test.cpp)
+target_link_libraries(multi_node_test
+    acceptance_fixture
+    integration_framework
+    )
