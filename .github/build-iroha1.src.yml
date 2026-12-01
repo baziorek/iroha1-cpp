@@ -515,6 +515,7 @@ jobs:
           $CMAKE_USE
           -DTESTING=$(      test "$skip_testing" = skip_testing && echo OFF || echo ON )
           -DBENCHMARKING=$( if test "$skip_testing" = skip_testing || test "$BuildType" = Debug; then echo OFF; else echo ON; fi )
+          -DIROHA_DEBUG_INFO_FLAGS=$( if test "$BuildType" = Debug; then echo -g1; else echo -g; fi )
           -DPACKAGE_DEB=ON
           #-DCMAKE_VERBOSE_MAKEFILE=ON  ## Note: use for debug
       - &step_add_swap
