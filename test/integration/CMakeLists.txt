@@ -37,3 +37,10 @@ target_link_libraries(multi_node_test
     acceptance_fixture
     integration_framework
     )
+
+addtest(restart_test restart_test.cpp)
+target_link_libraries(restart_test
+    acceptance_fixture
+    integration_framework
+    test_logger
+    )

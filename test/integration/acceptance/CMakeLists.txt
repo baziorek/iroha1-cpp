@@ -204,3 +204,11 @@ target_link_libraries(role_management_test
     acceptance_fixture
     integration_framework
     )
+
+addtest(set_setting_value_test
+    set_setting_value_test.cpp
+    )
+target_link_libraries(set_setting_value_test
+    acceptance_fixture
+    integration_framework
+    )
