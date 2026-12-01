@@ -165,6 +165,13 @@ To use it, swap the image reference in the command above and pass
   toolchain for compiling Iroha inside Docker — see :ref:`build-guide`.
   It is intended for builds, not for running a node.
 
+.. note:: To spin up a multi-node fork network for testing, the
+  community tool `iroha-swarm <https://github.com/kuvaldini/iroha-swarm>`_
+  (see :ref:`deploy-guide`) generates the docker-compose files, keys and
+  genesis block. Point it at the fork image via the ``IROHA_IMAGE``
+  environment variable, e.g.
+  ``IROHA_IMAGE=ghcr.io/baziorek/iroha1-cpp:latest``.
+
 .. note:: If you are using Iroha with RocksDB, please add ``--entrypoint irohad`` to these parameters, to skip the PostgreSQL container check.
 .. note:: To use `metrics <../maintenance/metrics.html>`_ with Docker please also set up the port ``-p7001:7001`` and edit the ``config.docker`` file with ``0.0.0.0:7001``.
 

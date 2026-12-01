@@ -229,3 +229,42 @@ TEST_F(MultiNodeTest, FourNodeClusterToleratesOneDownNode) {
   ASSERT_TRUE(waitForAccount(*nodes[2]))
       << "node3 did not replicate account " << kUserId << " in time";
 }
+
+/**
+ * @given a 7-peer cluster where two peers are offline (listed in genesis
+ *       but never started)
+ * @when a transaction is submitted to a live node
+ * @then it still commits, because the 5 live votes exactly meet the
+ *       BFT quorum floor(2*7/3)+1 = 5 — the maximum fault tolerance
+ *       a 7-peer BFT network supports
+ */
+TEST_F(MultiNodeTest, SevenNodeClusterToleratesTwoDownNodes) {
+  std::vector<crypto::Keypair> extra_keys;
+  auto nodes = makeNodes(5, extra_keys);
+
+  // two phantom peers: in genesis, but nothing ever listens there
+  std::vector<crypto::Keypair> phantom_keys;
+  phantom_keys.reserve(2);
+  for (int i = 0; i < 2; ++i) {
+    phantom_keys.push_back(
+        crypto::DefaultCryptoAlgorithmType::generateKeypair());
+  }
+  auto specs = peerSpecs(nodes, extra_keys);
+  for (size_t i = 0; i < phantom_keys.size(); ++i) {
+    specs.push_back(
+        {"127.0.0.1:" + std::to_string(i + 1), phantom_keys[i]});
+  }
+  const auto genesis = makeGenesis(specs);
+  initNodes(nodes, extra_keys, genesis);
+
+  nodes[0]->sendTxAwait(makeUserWithPerms({}),
+                        [](auto &block) {
+                          ASSERT_EQ(block->transactions().size(), 1);
+                        });
+
+  for (size_t i = 1; i < nodes.size(); ++i) {
+    ASSERT_TRUE(waitForAccount(*nodes[i], 30000))
+        << "node" << (i + 1) << " did not replicate account " << kUserId
+        << " in time";
+  }
+}
