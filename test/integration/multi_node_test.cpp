@@ -123,12 +123,24 @@ void initNodes(
   }
 }
 
+/// Start a previously constructed (but not yet initialized) node —
+/// used for late joiners that must sync blocks committed while they
+/// were down. Equivalent to setInitialState, but callable on demand.
+void startNode(std::unique_ptr<IntegrationTestFramework> &node,
+               const crypto::Keypair &keypair,
+               const shared_model::interface::Block &genesis) {
+  node->initPipeline(keypair);
+  node->setGenesisBlock(genesis);
+  node->subscribeQueuesAndRun();
+}
+
 }  // namespace
 
 class MultiNodeTest : public AcceptanceFixture {
  public:
   /// Poll `node` until the account query returns AccountResponse.
   bool waitForAccount(IntegrationTestFramework &node,
+                      const std::string &account_id = kUserId,
                       uint64_t timeout_ms = 20000) {
     const auto deadline = std::chrono::steady_clock::now()
                           + std::chrono::milliseconds(timeout_ms);
@@ -136,7 +148,7 @@ class MultiNodeTest : public AcceptanceFixture {
       // rebuild the query each poll so its hash differs and it does not
       // hit the torii query cache
       const auto account_query = complete(
-          baseQry(kAdminId).getAccount(kUserId), kAdminKeypair);
+          baseQry(kAdminId).getAccount(account_id), kAdminKeypair);
       try {
         bool found = false;
         node.sendQuery(account_query, [&](const auto &general_response) {
@@ -263,8 +275,59 @@ TEST_F(MultiNodeTest, SevenNodeClusterToleratesTwoDownNodes) {
                         });
 
   for (size_t i = 1; i < nodes.size(); ++i) {
-    ASSERT_TRUE(waitForAccount(*nodes[i], 30000))
+    ASSERT_TRUE(waitForAccount(*nodes[i], kUserId, 30000))
         << "node" << (i + 1) << " did not replicate account " << kUserId
         << " in time";
+  }
+}
+
+/**
+ * @given a 5-peer cluster where only 4 peers are up initially (exactly
+ *       the BFT quorum floor(2*5/3)+1 = 4)
+ * @when blocks are committed and then a fifth peer joins, starting
+ *       from genesis only
+ * @then the late joiner syncs the missed blocks and converges to the
+ *       same state as the peers that were online all along
+ *
+ * Note: with 5 peers at most one node can be absent while the rest
+ * commit (3 < quorum 4), so a two-joiner variant is only possible with
+ * 7+ peers — too heavy for a Debug CI runner.
+ */
+TEST_F(MultiNodeTest, LateJoinerSyncsMissedBlocks) {
+  std::vector<crypto::Keypair> extra_keys;
+  auto nodes = makeNodes(5, extra_keys);
+  const auto genesis = makeGenesis(peerSpecs(nodes, extra_keys));
+
+  auto keyFor = [&](size_t i) -> const crypto::Keypair & {
+    return i == 0 ? kAdminKeypair : extra_keys[i - 1];
+  };
+  auto start = [&](size_t i) { startNode(nodes[i], keyFor(i), genesis); };
+  auto commitUser = [&](const std::string &name) {
+    nodes[0]->sendTxAwait(
+        complete(createUser(name,
+                            interface::types::PublicKeyHexStringView{
+                                kUserKeypair.publicKey()}),
+                 kAdminKeypair),
+        [](auto &block) { ASSERT_EQ(block->transactions().size(), 1); });
+  };
+
+  // phase 1: 4 live peers = quorum; commit two blocks the joiner will miss
+  for (size_t i = 0; i < 4; ++i) {
+    start(i);
+  }
+  commitUser("usera");
+  commitUser("userb");
+
+  // phase 2: the late joiner syncs the backlog; fresh commits keep
+  // triggering its synchronization while it catches up
+  start(4);
+  commitUser("userc");
+  commitUser("userd");
+
+  // the joiner must converge to the full state
+  for (const char *name : {"usera", "userb", "userc", "userd"}) {
+    const auto account_id = std::string(name) + "@" + kDomain;
+    ASSERT_TRUE(waitForAccount(*nodes[4], account_id, 90000))
+        << "late joiner did not sync account " << account_id;
   }
 }
