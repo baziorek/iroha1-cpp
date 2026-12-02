@@ -152,8 +152,7 @@ class IrohaLibExamplesTest : public ::testing::Test {
                     iroha::StorageType::kPostgres,
                     boost::none,
                     iroha::StartupWsvDataPolicy::kDrop,
-                    true,
-                    true);  // mst_support - required by BatchExample
+                    true);
         itf_->setInitialState(
             kAdminKeypair,
             pythonLikeGenesisBlock(itf_->getAddress(), kAdminKeypair));

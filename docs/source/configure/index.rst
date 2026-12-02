@@ -96,19 +96,17 @@ Environment-specific parameters
 
     **This parameter only affects consensus mechanism.** If your network is fast - you are good and this parameter does not effect your network much. But if your network is on a slower side, increase it to give more time for the peers to respond.
 
-- ``mst_enable`` enables or disables multisignature transaction network
-  transport in Iroha.
-  Note that MST engine always works for any peer even when the flag is set to
-  ``false``.
-  The flag only allows sharing information about MST transactions among the
-  peers.
-
 - ``mst_expiration_time`` is an optional parameter specifying the time period
-  in which a not fully signed transaction (or a batch) is considered expired
-  (in minutes).
+  in minutes in which a not fully signed transaction (or a batch) is
+  considered expired.
   The default value is 1440.
 
-- ``proposal_creation_timeout`` (previously named ``max_rounds_delay``)\* is an optional parameter specifying the maximum time (in milliseconds) the ordering service waits while assembling a proposal — i.e. collecting transactions up to ``max_proposal_size`` — before answering a proposal request.
+  .. note:: Transactions waiting for additional signatures are kept in
+    memory only. A node restart discards them — the missing signatures
+    have to be submitted again. Expired batches are reported with the
+    ``MST_EXPIRED`` transaction status.
+
+- ``proposal_creation_timeout``\* is an optional parameter specifying the maximum time (in milliseconds) the ordering service waits while assembling a proposal — i.e. collecting transactions up to ``max_proposal_size`` — before answering a proposal request.
   The default value is 3000.
   A second, derived timeout — the network deadline for ``RequestProposal`` RPCs between peers — is computed automatically as ``2 × proposal_creation_timeout`` and is not separately configurable.
 
@@ -155,7 +153,6 @@ Here is the configuration we used:
 
   "max_proposal_size" : 10000,
   "vote_delay" : 1000,
-  "mst_enable" : true,
   "mst_expiration_time": 1440,
   "proposal_creation_timeout": 500,
   "stale_stream_max_rounds": 100000

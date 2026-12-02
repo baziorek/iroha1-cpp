@@ -29,8 +29,8 @@ Kluczowe ustawienia
 - ``internal_port`` — port gRPC między peerami (domyślnie ``10001``)
 - ``max_proposal_size`` — maksymalna liczba transakcji na blok/propozycję
 - ``vote_delay`` / ``proposal_creation_timeout`` — timingi konsensusu
-- ``mst_enable`` / ``mst_expiration_time`` — obsługa transakcji
-  wielopodpisowych (zobacz :ref:`architecture`)
+- ``mst_expiration_time`` — czas wygaśnięcia transakcji
+  wielopodpisowych oczekujących na podpisy (zobacz :ref:`architecture`)
 - ``metrics`` / ``healthcheck_port`` — endpointy obserwowalności
 
 Pełna referencja parametrów

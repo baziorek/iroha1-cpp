@@ -127,7 +127,6 @@ namespace integration_framework {
      * @param dbname - override database name to use (optional)
      * @param startup_wsv_data_policy - @see StartupWsvDataPolicy
      * @param cleanup_on_exit - whether to clean resources on exit
-     * @param mst_support - enables multisignature tx support
      * @param block_store_path - specifies path where blocks will be stored
      * @param proposal_waiting - timeout for next proposal appearing
      * @param block_waiting - timeout for next committed block appearing
@@ -142,7 +141,6 @@ namespace integration_framework {
         iroha::StartupWsvDataPolicy startup_wsv_data_policy =
             iroha::StartupWsvDataPolicy::kDrop,
         bool cleanup_on_exit = true,
-        bool mst_support = false,
         const boost::optional<std::string> block_store_path = boost::none,
         milliseconds proposal_waiting = milliseconds(20000),
         milliseconds block_waiting = milliseconds(20000),

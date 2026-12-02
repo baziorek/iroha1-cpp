@@ -153,20 +153,18 @@ Parametry zależne od środowiska
     Ale jeśli Twoja sieć jest wolniejsza, zwiększ go,
     aby dać peerom więcej czasu na odpowiedź.
 
-- ``mst_enable`` włącza lub wyłącza transport sieciowy
-  transakcji wielopodpisowych w Iroha.
-  Zauważ, że silnik MST działa zawsze dla każdego peera,
-  nawet gdy flaga jest ustawiona na ``false``.
-  Flaga jedynie pozwala na udostępnianie informacji o
-  transakcjach MST wśród peerów.
-
 - ``mst_expiration_time`` to opcjonalny parametr
-  określający okres czasu, w którym nie w pełni
-  podpisana transakcja (lub partia) jest uważana za
-  wygasłą (w minutach). Wartość domyślna to 1440.
+  określający okres czasu w minutach, po którym
+  nie w pełni podpisana transakcja (lub partia) jest
+  uważana za wygasłą. Wartość domyślna to 1440.
 
-- ``proposal_creation_timeout`` (wcześniej nazwany
-  ``max_rounds_delay``)\* to opcjonalny parametr
+  .. note:: Transakcje oczekujące na dodatkowe podpisy są
+    przechowywane wyłącznie w pamięci. Restart węzła je
+    usuwa — brakujące podpisy muszą zostać przesłane
+    ponownie. Wygasłe partie są raportowane ze statusem
+    transakcji ``MST_EXPIRED``.
+
+- ``proposal_creation_timeout``\* to opcjonalny parametr
   określający maksymalny czas (w milisekundach), który
   serwis porządkowania czeka podczas składania
   propozycji — tj. zbierania transakcji do
@@ -241,7 +239,6 @@ Oto konfiguracja, której użyliśmy:
 
   "max_proposal_size" : 10000,
   "vote_delay" : 1000,
-  "mst_enable" : true,
   "mst_expiration_time": 1440,
   "proposal_creation_timeout": 500,
   "stale_stream_max_rounds": 100000
