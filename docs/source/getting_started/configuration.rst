@@ -27,8 +27,9 @@ Key settings
 - ``internal_port`` — inter-peer gRPC port (default ``10001``)
 - ``max_proposal_size`` — maximum transactions per block/proposal
 - ``vote_delay`` / ``proposal_creation_timeout`` — consensus timing
-- ``mst_expiration_time`` — expiry time for multisignature transactions
-  waiting for signatures (see :ref:`architecture`)
+- ``mst_enable`` / ``mst_expiration_time`` — multisignature transaction
+  support and expiry time for transactions waiting for signatures
+  (see :ref:`architecture`)
 - ``metrics`` / ``healthcheck_port`` — observability endpoints
 
 Full parameter reference

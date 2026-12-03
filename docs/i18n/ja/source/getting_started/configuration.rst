@@ -32,8 +32,9 @@ JSON ファイルで設定されます（初回起動時は ``--genesis_block`` 
 - ``max_proposal_size`` — ブロック/提案あたりの最大トランザクション数
 - ``vote_delay`` / ``proposal_creation_timeout`` — コンセンサスの
   タイミング
-- ``mst_expiration_time`` — 署名を待つマルチシグ
-  トランザクションの有効期限（:ref:`architecture` 参照）
+- ``mst_enable`` / ``mst_expiration_time`` — マルチシグ
+  トランザクションサポートと署名待ちトランザクションの
+  有効期限（:ref:`architecture` 参照）
 - ``metrics`` / ``healthcheck_port`` — オブザーバビリティの
   エンドポイント
 

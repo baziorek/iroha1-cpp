@@ -224,6 +224,7 @@ IntegrationTestFramework::IntegrationTestFramework(
     const boost::optional<std::string> &dbname,
     iroha::StartupWsvDataPolicy startup_wsv_data_policy,
     bool cleanup_on_exit,
+    bool mst_support,
     const boost::optional<std::string> block_store_path,
     milliseconds proposal_waiting,
     milliseconds block_waiting,
@@ -309,8 +310,13 @@ IntegrationTestFramework::IntegrationTestFramework(
   config_.vote_delay = 100;
   // amount of minutes in a day
   config_.mst_expiration_time = 24 * 60;
+  config_.max_round_delay_ms = 0;
   config_.stale_stream_max_rounds = 2;
   config_.max_proposal_size = 10;
+  DISABLE_WARNING_PUSH
+  DISABLE_WARNING_deprecated_declarations
+  config_.mst_support = mst_support;
+  DISABLE_WARNING_POP
   config_.syncing_mode = false;
   config_.max_past_created_hours = 24;
 

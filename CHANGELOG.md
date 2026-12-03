@@ -35,6 +35,12 @@ for commits after the `1.6.0` tag, `1.6.1` for the tagged release).
   OpenSSL 3.x, soci 4.x)
 - CI: GitHub Actions updated (Node 24 runners, `$GITHUB_OUTPUT`,
   disk-space cleanup before CPack, shared vcpkg deps job)
+- Previously dead configuration options are now wired: `mst_enable`
+  toggles multisignature transaction (MST) support in the ordering
+  service (disabled → under-signed batches get `MST_EXPIRED`
+  immediately), `mst_expiration_time` controls the MST expiration
+  (previously hardcoded to 24h), and `max_rounds_delay` is honored as
+  a deprecated fallback for `proposal_creation_timeout`
 
 ### Removed
 
@@ -42,10 +48,6 @@ for commits after the `1.6.0` tag, `1.6.1` for the tagged release).
 - `housekeeping/` scripts (targeted defunct Soramitsu CI)
 - `utils/` scripts (superseded by the `iroha1-python` fork;
   genesis parsing moved there as `iroha.genesis`)
-- Dead configuration options `mst_enable` and `max_rounds_delay` —
-  they were parsed but never used; MST is always active and its
-  expiration is controlled by `mst_expiration_time` (which is now
-  actually wired to `BatchesCache`)
 
 ### Fixed
 

@@ -159,6 +159,13 @@ Ortamla ilgili parametreler
     yavaşsa, eşlerin yanıt vermesi için daha fazla
     zaman tanımak amacıyla artırın.
 
+- ``mst_enable``, çoklu imzalı işlem (MST) desteğini
+  etkinleştirir veya devre dışı bırakır. Devre dışı
+  bırakıldığında, yeterli imzaya sahip olmayan işlemler
+  sıralama hizmetinde toplanmaz ve ek imza beklemek yerine
+  ``MST_EXPIRED`` durumuyla bildirilir. Varsayılan değer
+  ``true`` değeridir.
+
 - ``mst_expiration_time``, tam imzalanmamış bir
   işlemin (veya toplu) süresi dolmuş sayıldığı süreyi
   dakika cinsinden belirten isteğe bağlı bir
@@ -190,6 +197,8 @@ Ortamla ilgili parametreler
     NB: boşta kalma süresinden sonraki ilk işlem bu
     nedenle biraz gecikebilir. İkinci ve sonraki
     bloklar daha hızlı işlenecektir.
+
+- ``max_rounds_delay``, geriye dönük uyumluluk için korunan ``proposal_creation_timeout`` için kullanımdan kaldırılmış bir takma addır: ``proposal_creation_timeout`` ayarlanmadıysa değeri kullanılır. Yeni yapılandırmalarda ``proposal_creation_timeout`` kullanılmalıdır.
 
 - ``stale_stream_max_rounds``, hiçbir durum güncellemesi
   bildirilmezken açık durum akışını kaç tur boyunca
@@ -244,7 +253,8 @@ Kullandığımız yapılandırma:
 
   "max_proposal_size" : 10000,
   "vote_delay" : 1000,
-  "mst_expiration_time": 1440,
+    "mst_enable" : true,
+"mst_expiration_time": 1440,
   "proposal_creation_timeout": 500,
   "stale_stream_max_rounds": 100000
 

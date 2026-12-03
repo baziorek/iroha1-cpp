@@ -63,7 +63,9 @@ struct IrohadConfig {
   uint32_t max_proposal_size;
   uint32_t vote_delay;
   bool syncing_mode;
+  boost::optional<bool> mst_support;
   boost::optional<uint32_t> mst_expiration_time;
+  boost::optional<uint32_t> max_round_delay_ms;
   boost::optional<uint32_t> proposal_creation_timeout;
   boost::optional<uint32_t> healthcheck_port;
   boost::optional<uint32_t> max_proposal_pack;

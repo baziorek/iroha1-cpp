@@ -714,7 +714,9 @@ inline bool JsonDeserializerImpl::loadInto(IrohadConfig &dest) {
       and getDictChild(HealthcheckPort).loadInto(dest.healthcheck_port)
       and getDictChild(MaxPastCreatedHours).loadInto(dest.max_past_created_hours)
       and getDictChild(VoteDelay).loadInto(dest.vote_delay)
+      and getDictChild(MstSupport).loadInto(dest.mst_support)
       and getDictChild(MstExpirationTime).loadInto(dest.mst_expiration_time)
+      and getDictChild(MaxRoundsDelay).loadInto(dest.max_round_delay_ms)
       and getDictChild(StaleStreamMaxRounds)
               .loadInto(dest.stale_stream_max_rounds)
       and getDictChild(LogSection).loadInto(dest.logger_manager)
@@ -808,5 +810,9 @@ uint32_t IrohadConfig::getProposalDelay() const {
 }
 
 uint32_t IrohadConfig::getProposalCreationTimeout() const {
-  return proposal_creation_timeout.value_or(3000ul);
+  // max_rounds_delay is the deprecated predecessor of
+  // proposal_creation_timeout — honor it as a fallback so that old
+  // configs keep their timing semantics.
+  return proposal_creation_timeout.value_or(
+      max_round_delay_ms.value_or(3000ul));
 }

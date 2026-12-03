@@ -153,6 +153,12 @@ Parametry zależne od środowiska
     Ale jeśli Twoja sieć jest wolniejsza, zwiększ go,
     aby dać peerom więcej czasu na odpowiedź.
 
+- ``mst_enable`` włącza lub wyłącza obsługę transakcji
+  wielopodpisowych (MST). Gdy jest wyłączona, transakcje bez
+  wystarczającej liczby podpisów nie są gromadzone w serwisie
+  porządkowania i otrzymują status ``MST_EXPIRED`` zamiast
+  czekać na dodatkowe podpisy. Wartość domyślna to ``true``.
+
 - ``mst_expiration_time`` to opcjonalny parametr
   określający okres czasu w minutach, po którym
   nie w pełni podpisana transakcja (lub partia) jest
@@ -184,6 +190,12 @@ Parametry zależne od środowiska
     transakcja po okresie bezczynności może być nieco
     opóźniona z tego powodu. Drugi i kolejne bloki będą
     przetwarzane szybciej.
+
+- ``max_rounds_delay`` to przestarzały alias parametru
+  ``proposal_creation_timeout``, zachowany dla kompatybilności:
+  jeśli ``proposal_creation_timeout`` nie jest ustawiony,
+  używana jest jego wartość. W nowych konfiguracjach należy
+  używać ``proposal_creation_timeout``.
 
 - ``stale_stream_max_rounds`` to opcjonalny parametr
   określający maksymalną liczbę rund, przez które
@@ -239,7 +251,8 @@ Oto konfiguracja, której użyliśmy:
 
   "max_proposal_size" : 10000,
   "vote_delay" : 1000,
-  "mst_expiration_time": 1440,
+    "mst_enable" : true,
+"mst_expiration_time": 1440,
   "proposal_creation_timeout": 500,
   "stale_stream_max_rounds": 100000
 
