@@ -21,6 +21,7 @@ else()
             DomainAssetCreation
             TlsExample
             PermissionsExample
+            CallEngineExample
     )
         add_executable(irohalib_${example}_example
             ${example}.cpp
