@@ -51,6 +51,14 @@ for commits after the `1.6.0` tag, `1.6.1` for the tagged release).
 
 ### Fixed
 
+- Postgres query executor performance (upstream issue
+  `hyperledger-iroha/iroha#1882`): removed a redundant `DISTINCT`
+  that forced an extra full sort of the transaction-history result
+  set (~17% faster on accounts with 50k transactions);
+  consolidated three identical role-permission scans into a single
+  aggregate; transaction-history and get-transactions queries now
+  batch-fetch referenced blocks (`BlockStorage::fetchBlocks`) instead
+  of one storage round-trip per block
 - `iroha_wsv_diff` tool updated for the Iroha 1.6 WSV layout: it no
   longer crashes (`assert(0)`) on sync peers (`n/l/` RocksDB keys /
   `sync_peer` Postgres table) and Burrow/CallEngine state
