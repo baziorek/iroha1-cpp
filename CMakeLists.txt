@@ -281,6 +281,14 @@ else()
     set(_iroha_all_name "libiroha_all.a")
     set(_iroha_merge_mode "ar")
     set(_iroha_merge_tool "${CMAKE_CXX_COMPILER_AR}")
+    # CMAKE_CXX_COMPILER_AR can be <...>-NOTFOUND on toolchains where
+    # CMake fails to detect the archiver (observed with clang in CI);
+    # GNU binutils ar handles the archives fine, so fall back to it.
+    if(NOT _iroha_merge_tool OR _iroha_merge_tool MATCHES "NOTFOUND"
+            OR NOT EXISTS "${_iroha_merge_tool}")
+        find_program(_iroha_ar NAMES ar llvm-ar REQUIRED)
+        set(_iroha_merge_tool "${_iroha_ar}")
+    endif()
 endif()
 set(_iroha_all_output "${CMAKE_BINARY_DIR}/lib/${_iroha_all_name}")
 
