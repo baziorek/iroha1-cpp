@@ -64,6 +64,15 @@ namespace iroha {
              &JsonQueryFactory::serializeGetEngineReceipts}};
       }
 
+      std::vector<std::string> JsonQueryFactory::queryTypes() const {
+        std::vector<std::string> types;
+        types.reserve(deserializers_.size());
+        for (const auto &[name, _] : deserializers_) {
+          types.push_back(name);
+        }
+        return types;
+      }
+
       optional_ptr<Query> JsonQueryFactory::deserialize(
           const std::string &query_json) {
         return stringToJson(query_json) |

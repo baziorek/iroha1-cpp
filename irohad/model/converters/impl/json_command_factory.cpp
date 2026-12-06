@@ -576,6 +576,15 @@ namespace iroha {
             | makeOptionalGet(deserializers_)
             | makeMethodInvoke(*this, document);
       }
+
+      std::vector<std::string> JsonCommandFactory::commandTypes() const {
+        std::vector<std::string> types;
+        types.reserve(deserializers_.size());
+        for (const auto &[name, _] : deserializers_) {
+          types.push_back(name);
+        }
+        return types;
+      }
     }  // namespace converters
   }    // namespace model
 }  // namespace iroha
