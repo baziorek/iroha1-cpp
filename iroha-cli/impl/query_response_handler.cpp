@@ -33,6 +33,8 @@ namespace iroha_cli {
         &QueryResponseHandler::handleRolePermissionsResponse;
     handler_map_[QueryResponse::ResponseCase::kAssetResponse] =
         &QueryResponseHandler::handleAssetResponse;
+    handler_map_[QueryResponse::ResponseCase::kEngineReceiptsResponse] =
+        &QueryResponseHandler::handleEngineReceiptsResponse;
 
     // Error responses:
     error_handler_map_[ErrorResponse::STATEFUL_INVALID] =
@@ -164,6 +166,29 @@ namespace iroha_cli {
     log_->info(prefix.at(kAssetId), asset.asset_id());
     log_->info(prefix.at(kDomainId), asset.domain_id());
     log_->info(prefix.at(kPrecision), asset.precision());
+  }
+
+  void QueryResponseHandler::handleEngineReceiptsResponse(
+      const iroha::protocol::QueryResponse &response) {
+    log_->info("[Engine Receipts]:");
+    for (const auto &receipt :
+         response.engine_receipts_response().engine_receipts()) {
+      log_->info("- Command index- {}", receipt.command_index());
+      log_->info("- Caller- {}", receipt.caller());
+      if (receipt.has_contract_address()) {
+        log_->info("- Contract address- {}", receipt.contract_address());
+      } else if (receipt.has_call_result()) {
+        log_->info("- Callee- {}", receipt.call_result().callee());
+        log_->info("- Result data- {}", receipt.call_result().result_data());
+      }
+      for (const auto &engine_log : receipt.logs()) {
+        log_->info("- Log- address={} data={}", engine_log.address(),
+                   engine_log.data());
+        for (const auto &topic : engine_log.topics()) {
+          log_->info("    topic: {}", topic);
+        }
+      }
+    }
   }
 
   void QueryResponseHandler::handleTransactionsResponse(

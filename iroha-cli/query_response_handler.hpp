@@ -51,6 +51,8 @@ namespace iroha_cli {
     void handleRolePermissionsResponse(
         const iroha::protocol::QueryResponse &response);
     void handleAssetResponse(const iroha::protocol::QueryResponse &response);
+    void handleEngineReceiptsResponse(
+        const iroha::protocol::QueryResponse &response);
     // -- --
     using Handler =
         void (QueryResponseHandler::*)(const iroha::protocol::QueryResponse &);
