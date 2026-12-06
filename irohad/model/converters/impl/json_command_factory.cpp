@@ -11,6 +11,7 @@
 #include "model/commands/add_peer.hpp"
 #include "model/commands/add_signatory.hpp"
 #include "model/commands/append_role.hpp"
+#include "model/commands/call_engine.hpp"
 #include "model/commands/create_account.hpp"
 #include "model/commands/create_asset.hpp"
 #include "model/commands/create_domain.hpp"
@@ -73,7 +74,8 @@ namespace iroha {
             {typeid(GrantPermission),
              &JsonCommandFactory::serializeGrantPermission},
             {typeid(RevokePermission),
-             &JsonCommandFactory::serializeRevokePermission}};
+             &JsonCommandFactory::serializeRevokePermission},
+            {typeid(CallEngine), &JsonCommandFactory::serializeCallEngine}};
 
         deserializers_ = {
             {"AddAssetQuantity",
@@ -97,7 +99,8 @@ namespace iroha {
             {"GrantPermission",
              &JsonCommandFactory::deserializeGrantPermission},
             {"RevokePermission",
-             &JsonCommandFactory::deserializeRevokePermission}};
+             &JsonCommandFactory::deserializeRevokePermission},
+            {"CallEngine", &JsonCommandFactory::deserializeCallEngine}};
       }
 
       // AddAssetQuantity
@@ -495,6 +498,38 @@ namespace iroha {
             | des.String(&RevokePermission::account_id, "account_id")
             | des.String(&RevokePermission::permission_name, "permission_name")
             | toCommand;
+      }
+
+      // CallEngine
+      Document JsonCommandFactory::serializeCallEngine(
+          std::shared_ptr<Command> command) {
+        auto call_engine = static_cast<CallEngine *>(command.get());
+
+        Document document;
+        auto &allocator = document.GetAllocator();
+        document.SetObject();
+        document.AddMember("command_type", "CallEngine", allocator);
+        document.AddMember("caller", call_engine->caller, allocator);
+        if (call_engine->callee.has_value()) {
+          document.AddMember("callee", call_engine->callee.value(), allocator);
+        }
+        document.AddMember("input", call_engine->input, allocator);
+        return document;
+      }
+
+      optional_ptr<Command> JsonCommandFactory::deserializeCallEngine(
+          const Value &document) {
+        auto des = makeFieldDeserializer(document);
+        auto command = make_optional_ptr<CallEngine>()
+                           | des.String(&CallEngine::caller, "caller")
+                           | des.String(&CallEngine::input, "input");
+        if (not command or not document.HasMember("callee")) {
+          return command | toCommand;
+        }
+        if (document["callee"].IsString()) {
+          (*command)->callee = document["callee"].GetString();
+        }
+        return command | toCommand;
       }
 
       // SubtractAssetQuantity

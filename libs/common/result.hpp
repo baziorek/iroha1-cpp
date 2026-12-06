@@ -106,6 +106,49 @@ namespace iroha {
 
       Result() = default;
 
+      /// Convenience accessors mirroring std::optional-like semantics.
+      /// value()/error() are only instantiated for non-void inner types.
+      bool has_value() const noexcept {
+        return std::holds_alternative<ValueType>(
+            static_cast<const variant_type &>(*this));
+      }
+
+      template <typename T = V>
+        requires(!std::is_void_v<T>)
+      T &value() & {
+        return std::get<ValueType>(static_cast<variant_type &>(*this)).value;
+      }
+      template <typename T = V>
+        requires(!std::is_void_v<T>)
+      const T &value() const & {
+        return std::get<ValueType>(static_cast<const variant_type &>(*this))
+            .value;
+      }
+      template <typename T = V>
+        requires(!std::is_void_v<T>)
+      T &&value() && {
+        return std::move(
+            std::get<ValueType>(static_cast<variant_type &>(*this)).value);
+      }
+
+      template <typename T = E>
+        requires(!std::is_void_v<T>)
+      T &error() & {
+        return std::get<ErrorType>(static_cast<variant_type &>(*this)).error;
+      }
+      template <typename T = E>
+        requires(!std::is_void_v<T>)
+      const T &error() const & {
+        return std::get<ErrorType>(static_cast<const variant_type &>(*this))
+            .error;
+      }
+      template <typename T = E>
+        requires(!std::is_void_v<T>)
+      T &&error() && {
+        return std::move(
+            std::get<ErrorType>(static_cast<variant_type &>(*this)).error);
+      }
+
       template <typename OV, typename OE>
       Result(Result<OV, OE> r)
           : Result(visit_in_place(

@@ -65,6 +65,8 @@ namespace iroha {
             const rapidjson::Value &obj_query);
         optional_ptr<Query> deserializeGetRolePermissions(
             const rapidjson::Value &obj_query);
+        optional_ptr<Query> deserializeGetEngineReceipts(
+            const rapidjson::Value &obj_query);
         // Serializers:
         using Serializer = void (JsonQueryFactory::*)(
             rapidjson::Document &, std::shared_ptr<const model::Query>);
@@ -94,6 +96,9 @@ namespace iroha {
         void serializeGetRoles(rapidjson::Document &json_doc,
                                std::shared_ptr<const model::Query> query);
         void serializeGetRolePermissions(
+            rapidjson::Document &json_doc,
+            std::shared_ptr<const model::Query> query);
+        void serializeGetEngineReceipts(
             rapidjson::Document &json_doc,
             std::shared_ptr<const model::Query> query);
 

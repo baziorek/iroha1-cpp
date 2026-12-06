@@ -10,6 +10,7 @@
 #include "model/commands/add_peer.hpp"
 #include "model/commands/add_signatory.hpp"
 #include "model/commands/append_role.hpp"
+#include "model/commands/call_engine.hpp"
 #include "model/commands/create_account.hpp"
 #include "model/commands/create_asset.hpp"
 #include "model/commands/create_domain.hpp"
@@ -175,6 +176,15 @@ namespace iroha {
       auto set_quorum = static_cast<const SetQuorum &>(command);
       return set_quorum.account_id == account_id
           && set_quorum.new_quorum == new_quorum;
+    }
+
+    /* CallEngine */
+    bool CallEngine::operator==(const Command &command) const {
+      if (! instanceof <CallEngine>(command))
+        return false;
+      auto call_engine = static_cast<const CallEngine &>(command);
+      return call_engine.caller == caller && call_engine.callee == callee
+          && call_engine.input == input;
     }
 
     /* Transfer Asset */

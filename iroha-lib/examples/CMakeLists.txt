@@ -81,14 +81,10 @@ else()
 
     if(SOLC_EXECUTABLE)
         message(STATUS "CallEngineExample: compiling CallEngineDemo.sol with ${SOLC_EXECUTABLE}")
-        # --evm-version is pinned to byzantium on purpose: Burrow's EVM
-        # interpreter tops out around Petersburg/Constantinople (has
-        # SHL/SHR, CREATE2, EXTCODEHASH, RETURNDATASIZE, STATICCALL,
-        # REVERT; lacks PUSH0, CHAINID/SELFBALANCE, BASEFEE, MCOPY,
-        # TSTORE/TLOAD). solc >=0.8.20 defaults to shanghai+ which
-        # emits PUSH0 -> invalid opcode at runtime. Bumping this flag
-        # beyond what Burrow supports only makes sense together with
-        # an EVM upgrade on the Burrow side.
+        # --evm-version is pinned to byzantium for bytecode
+        # compatibility with contracts deployed before the evmone
+        # migration; solc >=0.8.20 defaults to shanghai+ which emits
+        # PUSH0.
         add_custom_command(
             OUTPUT ${CALL_ENGINE_CONTRACT_HEADER}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CALL_ENGINE_CONTRACT_DIR}

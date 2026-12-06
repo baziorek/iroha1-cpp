@@ -89,6 +89,8 @@ namespace iroha_cli {
       const std::string DETACH_ROLE = "detach";
       const std::string GRANT_PERM = "grant_perm";
       const std::string REVOKE_PERM = "revoke_perm";
+      const std::string DEPLOY_CONTRACT = "deploy_contract";
+      const std::string CALL_CONTRACT = "call_contract";
 
       // ---- Command parsers ----
       using CommandHandler = std::shared_ptr<TxCommandApplier>(
@@ -142,6 +144,10 @@ namespace iroha_cli {
       std::shared_ptr<TxCommandApplier> parseGrantPermission(
           std::vector<std::string> line);
       std::shared_ptr<TxCommandApplier> parseRevokePermission(
+          std::vector<std::string> line);
+      std::shared_ptr<TxCommandApplier> parseDeployContract(
+          std::vector<std::string> line);
+      std::shared_ptr<TxCommandApplier> parseCallContract(
           std::vector<std::string> line);
 
       // ---- Result parsers ------

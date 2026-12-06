@@ -10,7 +10,7 @@
 
 #include <gmock/gmock.h>
 
-#include "ametsuchi/burrow_storage.hpp"
+#include "ametsuchi/evm_storage.hpp"
 #include "ametsuchi/command_executor.hpp"
 #include "ametsuchi/specific_query_executor.hpp"
 #include "common/result.hpp"
@@ -29,7 +29,7 @@ namespace iroha::ametsuchi {
             shared_model::interface::types::AccountIdType const &caller,
             std::optional<
                 shared_model::interface::types::EvmCalleeHexStringView> callee,
-            BurrowStorage &burrow_storage,
+            EvmStorage &evm_storage,
             CommandExecutor &command_executor,
             SpecificQueryExecutor &query_executor));
   };

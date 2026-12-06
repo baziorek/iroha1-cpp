@@ -119,6 +119,7 @@ message SetSettingValue {
 message CallEngine {
     enum EngineType {
       kSolidity = 0;
+      kEvmone = 1;
     }
     EngineType type = 1;
     string caller = 2;

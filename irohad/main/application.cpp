@@ -79,9 +79,7 @@
 #include "validators/protobuf/proto_query_validator.hpp"
 #include "validators/protobuf/proto_transaction_validator.hpp"
 
-#if defined(USE_BURROW)
-#include "ametsuchi/impl/burrow_vm_caller.hpp"
-#endif
+#include "ametsuchi/impl/evm/evm_one_vm_caller.hpp"
 
 using namespace iroha;
 using namespace iroha::ametsuchi;
@@ -137,9 +135,7 @@ Irohad::Irohad(
   // initialization of iroha daemon
 
   if (auto e = expected::resultToOptionalError(initPendingTxsStorage() | [&] {
-#if defined(USE_BURROW)
-        vm_caller_ = std::make_unique<iroha::ametsuchi::BurrowVmCaller>();
-#endif
+        vm_caller_ = std::make_unique<iroha::ametsuchi::EvmOneVmCaller>();
         return initStorage(
             startup_wsv_data_policy,
             config_.database_config

@@ -15,7 +15,7 @@
 #include <boost/algorithm/string/join.hpp>
 #include "ametsuchi/impl/executor_common.hpp"
 #include "ametsuchi/impl/postgres_block_storage.hpp"
-#include "ametsuchi/impl/postgres_burrow_storage.hpp"
+#include "ametsuchi/impl/postgres_evm_storage.hpp"
 #include "ametsuchi/impl/postgres_specific_query_executor.hpp"
 #include "ametsuchi/impl/soci_std_optional.hpp"
 #include "ametsuchi/impl/soci_string_view.hpp"
@@ -1726,7 +1726,7 @@ namespace iroha {
           }
 
           using namespace shared_model::interface::types;
-          PostgresBurrowStorage burrow_storage(*sql_, tx_hash, cmd_index);
+          PostgresEvmStorage evm_storage(*sql_, tx_hash, cmd_index);
           return vm_caller_->get()
               .call(
                   tx_hash,
@@ -1737,7 +1737,7 @@ namespace iroha {
                       ? std::optional<EvmCalleeHexStringView>{command.callee()
                                                                   ->get()}
                       : std::optional<EvmCalleeHexStringView>{std::nullopt},
-                  burrow_storage,
+                  evm_storage,
                   *this,
                   *specific_query_executor_)
               .match(

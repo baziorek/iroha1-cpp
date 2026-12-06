@@ -230,7 +230,7 @@ TEST_F(IrohaLibExamplesTest, CallEngineExample)
 {
     // deploys and calls an EVM contract through the CallEngine command
     // and verifies the result via GetEngineReceipts; only meaningful on
-    // nodes built with Burrow (USE_BURROW=ON)
+    // nodes built with the EVM engine (evmone)
     runExampleAndExpectSuccess(IROHA_EXAMPLE_CALL_ENGINE);
 }
 #endif

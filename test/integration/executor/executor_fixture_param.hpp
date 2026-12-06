@@ -14,7 +14,7 @@
 
 namespace iroha::ametsuchi {
   class BlockIndex;
-  class BurrowStorage;
+  class EvmStorage;
   class MockVmCaller;
 }  // namespace iroha::ametsuchi
 
@@ -40,8 +40,8 @@ namespace executor_testing {
     virtual iroha::integration_framework::ExecutorItfTarget
     getExecutorItfParam() const = 0;
 
-    /// Make a BurrowStorage for this backend.
-    virtual std::unique_ptr<iroha::ametsuchi::BurrowStorage> makeBurrowStorage(
+    /// Make a EvmStorage for this backend.
+    virtual std::unique_ptr<iroha::ametsuchi::EvmStorage> makeEvmStorage(
         std::string const &tx_hash,
         shared_model::interface::types::CommandIndexType cmd_index) const = 0;
 

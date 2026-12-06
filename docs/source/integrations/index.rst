@@ -57,21 +57,20 @@ Designed to create a user-friendly Web application, Hyperledger Explorer can vie
 
 `Here <https://github.com/turuslan/blockchain-explorer/blob/iroha-explorer-integration/iroha-explorer-integration.md>`_ you can learn how you can use Explorer with Iroha.
 
-.. _hyperledger-burrow:
+.. _evm-smart-contracts:
 
-Hyperledger Burrow — EOL 12 May 2022
-------------------------------------
+EVM smart contracts (evmone)
+----------------------------
 
-`Hyperledger Burrow <https://wiki.hyperledger.org/display/burrow>`_ provides a modular blockchain client with a permissioned smart contract interpreter partially developed to the specification of the Ethereum Virtual Machine (EVM).
+Iroha has a built-in `evmone <https://github.com/ipsilon/evmone>`_ EVM engine that can run Solidity smart-contracts on the ledger. It replaced the previous Hyperledger Burrow integration (EOL 12 May 2022); the CallEngine command, Engine Receipts query and the on-ledger state format remain unchanged.
 
-So, with HL Burrow you can use Solidity smart-contracts on Iroha.
 Click below to learn more.
 
 .. toctree::
     :maxdepth: 2
 
-    burrow.rst
-    burrow_example.rst
+    evm.rst
+    evm_example.rst
 
 .. _hyperledger-quilt:
 

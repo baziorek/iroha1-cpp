@@ -9,6 +9,7 @@
 #include "model/commands/add_peer.hpp"
 #include "model/commands/add_signatory.hpp"
 #include "model/commands/append_role.hpp"
+#include "model/commands/call_engine.hpp"
 #include "model/commands/create_account.hpp"
 #include "model/commands/create_asset.hpp"
 #include "model/commands/create_domain.hpp"
@@ -282,5 +283,29 @@ TEST(CommandTest, set_account_detail) {
 
   ASSERT_EQ(orig_command, serial_command);
 
+  command_converter_test(orig_command);
+}
+
+TEST(CommandTest, call_engine) {
+  auto orig_command = iroha::model::CallEngine(
+      "admin@test", std::optional<std::string>{"abcdef"}, "60806040");
+
+  auto factory = iroha::model::converters::PbCommandFactory();
+  auto proto_command = factory.serializeCallEngine(orig_command);
+  auto serial_command = factory.deserializeCallEngine(proto_command);
+
+  ASSERT_EQ(orig_command, serial_command);
+  command_converter_test(orig_command);
+}
+
+TEST(CommandTest, call_engine_deploy) {
+  auto orig_command =
+      iroha::model::CallEngine("admin@test", std::nullopt, "60806040");
+
+  auto factory = iroha::model::converters::PbCommandFactory();
+  auto proto_command = factory.serializeCallEngine(orig_command);
+  auto serial_command = factory.deserializeCallEngine(proto_command);
+
+  ASSERT_EQ(orig_command, serial_command);
   command_converter_test(orig_command);
 }

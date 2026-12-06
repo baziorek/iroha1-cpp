@@ -16,6 +16,8 @@ namespace {
     switch (type) {
       case EngineType::kSolidity:
         return "Solidity";
+      case EngineType::kEvmone:
+        return "Evmone";
       default:
         assert(false);
         return "<unknown>";

@@ -16,7 +16,7 @@
 #include "interfaces/common_objects/types.hpp"
 
 namespace iroha::ametsuchi {
-  class BurrowStorage;
+  class EvmStorage;
   class CommandExecutor;
   class SpecificQueryExecutor;
 
@@ -31,7 +31,7 @@ namespace iroha::ametsuchi {
          shared_model::interface::types::AccountIdType const &caller,
          std::optional<shared_model::interface::types::EvmCalleeHexStringView>
              callee,
-         BurrowStorage &burrow_storage,
+         EvmStorage &evm_storage,
          CommandExecutor &command_executor,
          SpecificQueryExecutor &query_executor) const = 0;
   };

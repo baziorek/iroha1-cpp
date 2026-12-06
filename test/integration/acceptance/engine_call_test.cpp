@@ -423,7 +423,7 @@ address(0xA6Abc17819738299B3B2c1CE46d55c74f04E290C).delegatecall(payload);
 
 INSTANTIATE_TEST_SUITE_P_DifferentStorageTypes_list(
     EngineCall, ::testing::Values(StorageType::kPostgres));
-//Note: RocksDB Storage does not implement engine call for Burrow
+//Note: RocksDB Storage does not implement engine call for the EVM engine
 
 /**
  * @given some user

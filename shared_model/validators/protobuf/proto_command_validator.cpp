@@ -43,6 +43,7 @@ namespace shared_model {
           using EngineType = iroha::protocol::CallEngine::EngineType;
           switch (cmd.type()) {
             case EngineType::CallEngine_EngineType_kSolidity:
+            case EngineType::CallEngine_EngineType_kEvmone:
               break;
             default:
               return ValidationError{"CallEngine", {"Unknown engine type."}};

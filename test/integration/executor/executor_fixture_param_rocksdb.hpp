@@ -37,7 +37,7 @@ namespace executor_testing {
     iroha::integration_framework::ExecutorItfTarget getExecutorItfParam()
         const override;
 
-    std::unique_ptr<iroha::ametsuchi::BurrowStorage> makeBurrowStorage(
+    std::unique_ptr<iroha::ametsuchi::EvmStorage> makeEvmStorage(
         std::string const &tx_hash,
         shared_model::interface::types::CommandIndexType cmd_index)
         const override;

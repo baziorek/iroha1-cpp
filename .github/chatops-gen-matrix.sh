@@ -16,7 +16,7 @@ echoerr(){
    echo >&2 '::error::'"$@"
 }
 
-readonly ALL_oses="ubuntu macos windows" ALL_build_types="Debug Release" ALL_cmake_opts="normal burrow ursa" ALL_compilers="gcc-14 gcc-13 clang llvm msvc"
+readonly ALL_oses="ubuntu macos windows" ALL_build_types="Debug Release" ALL_cmake_opts="normal ursa" ALL_compilers="gcc-14 gcc-13 clang llvm msvc"
 readonly DEFAULT_oses="ubuntu macos windows" DEFAULT_build_types="Debug" DEFAULT_cmake_opts="normal"
 readonly DEFAULT_ubuntu_compilers="gcc-14" AVAILABLE_ubuntu_compilers="gcc-14 gcc-13 clang"
 readonly DEFAULT_macos_compilers="clang"  AVAILABLE_macos_compilers="clang gcc-13" ## Also "llvm gcc-13" but they fail
@@ -29,7 +29,6 @@ EXAMPLE build_spec:
    /build macos llvm release
    /build all
    /build ubuntu all              ## build all possible configurations on Ubuntu
-   /build ubuntu burrow all       ## build all possible configurations on Ubuntu with Burrow
 AVAILABLE build_spec keywords:
 END
    awk '/^\s*## BUILDSPEC ARGUMENTS/,/^\s*## END BUILDSPEC ARGUMENTS/ ' $0 | sed -n 's,).*,,gp' | sed -E 's,^ +,   ,'
@@ -83,7 +82,6 @@ handle_user_line(){
          macos)                     oses+=" $1 " ;;
          windows)                   oses+=" $1 " ;;
          normal)                    cmake_opts+=" $1 "  ;;
-         burrow)                    cmake_opts+=" $1 "  ;;
          ursa)                      cmake_opts+=" $1 "  ;;
          release|Release)           build_types+=" Release " ;;
          debug|Debug)               build_types+=" Debug"  ;;
@@ -126,7 +124,6 @@ handle_user_line(){
          used_compilers+=$cc' '
          for bt in $build_types ;do
             for co in $cmake_opts ;do
-               if test $os = macos -a $co = burrow; then continue; fi  ##Reduce macos load on CI
                if test $os = macos -a $co = ursa;   then continue; fi  ##Reduce macos load on CI
                MATRIX+="$os $cc $bt $co $skip_testing"$'\n'
             done

@@ -5,9 +5,26 @@
 
 #include "interactive/interactive_transaction_cli.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <sstream>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#endif
+
+#include <nlohmann/json.hpp>
 
 #include "client.hpp"
 #include "datetime/time.hpp"
@@ -64,6 +81,239 @@ namespace iroha_cli {
         }
         return it->second;
       }
+
+      // ------------------------------------------------------------------
+      // Solidity compilation helpers (deploy_contract command)
+      // ------------------------------------------------------------------
+
+      std::string shellQuote(const std::string &value) {
+        std::string out = "'";
+        for (char c : value) {
+          if (c == '\'') {
+            out += "'\\''";
+          } else {
+            out += c;
+          }
+        }
+        out += "'";
+        return out;
+      }
+
+      int systemExitCode(int status) {
+#ifdef _WIN32
+        return status;
+#else
+        if (WIFEXITED(status)) {
+          return WEXITSTATUS(status);
+        }
+        return -1;
+#endif
+      }
+
+      /// True when `path --version` runs successfully and prints a solc
+      /// version banner.
+      bool solcVersionOk(const std::string &path) {
+        const auto cmd = shellQuote(path) + " --version >/dev/null 2>&1";
+        return systemExitCode(std::system(cmd.c_str())) == 0;
+      }
+
+      /// Locate a solc binary: `solc` on PATH first, then the newest
+      /// py-solc-x install under ~/.solcx/solc-v*.
+      std::string findSolcBinary() {
+        if (solcVersionOk("solc")) {
+          return "solc";
+        }
+        const char *home = std::getenv("HOME");
+        if (home == nullptr) {
+          return {};
+        }
+        const std::filesystem::path dir =
+            std::filesystem::path(home) / ".solcx";
+        std::vector<std::filesystem::path> candidates;
+        std::error_code ec;
+        if (std::filesystem::is_directory(dir, ec)) {
+          for (const auto &entry :
+               std::filesystem::directory_iterator(dir, ec)) {
+            const auto name = entry.path().filename().string();
+            if (name.rfind("solc-v", 0) == 0 &&
+                std::filesystem::is_regular_file(entry.path(), ec)) {
+              candidates.push_back(entry.path());
+            }
+          }
+        }
+        const auto versionOf = [](const std::filesystem::path &p) {
+          // "solc-v0.8.26+commit..." -> (0, 8, 26)
+          auto v = p.filename().string().substr(6);
+          std::vector<int> parts;
+          std::string num;
+          for (char c : v) {
+            if (c >= '0' && c <= '9') {
+              num += c;
+            } else if (!num.empty()) {
+              parts.push_back(std::stoi(num));
+              num.clear();
+            }
+            if (parts.size() == 3) {
+              break;
+            }
+          }
+          if (!num.empty() && parts.size() < 3) {
+            parts.push_back(std::stoi(num));
+          }
+          while (parts.size() < 3) {
+            parts.push_back(0);
+          }
+          return std::make_tuple(parts[0], parts[1], parts[2]);
+        };
+        std::sort(candidates.begin(),
+                  candidates.end(),
+                  [&versionOf](const auto &a, const auto &b) {
+                    return versionOf(a) > versionOf(b);
+                  });
+        for (const auto &candidate : candidates) {
+          if (solcVersionOk(candidate.string())) {
+            return candidate.string();
+          }
+        }
+        return {};
+      }
+
+      std::filesystem::path tempFilePath(const std::string &suffix) {
+        static std::atomic<uint64_t> counter{0};
+        const auto id = counter.fetch_add(1);
+        return std::filesystem::temp_directory_path() /
+               ("iroha_cli_" + std::to_string(id) + suffix);
+      }
+
+      /// Run `solc --combined-json bin` on `sol_file`.
+      /// Tries `--evm-version shanghai` first (the newest EVM evmone
+      /// supports); falls back to the compiler default for solc versions
+      /// that do not know the value.
+      iroha::expected::Result<std::string, std::string> compileSolidity(
+          const std::string &solc, const std::string &sol_file) {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+          const bool use_evm_version = (attempt == 0);
+          const auto out_path = tempFilePath(".json");
+          const auto err_path = tempFilePath(".log");
+          std::string cmd = shellQuote(solc) +
+                            " --combined-json bin --optimize";
+          if (use_evm_version) {
+            cmd += " --evm-version shanghai";
+          }
+          cmd += " " + shellQuote(sol_file) + " >" +
+                 shellQuote(out_path.string()) + " 2>" +
+                 shellQuote(err_path.string());
+          const int rc = systemExitCode(std::system(cmd.c_str()));
+
+          std::string json;
+          {
+            std::ifstream in(out_path, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            json = ss.str();
+          }
+          std::string err;
+          {
+            std::ifstream in(err_path);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            err = ss.str();
+          }
+          std::error_code ec;
+          std::filesystem::remove(out_path, ec);
+          std::filesystem::remove(err_path, ec);
+
+          if (rc == 0) {
+            return iroha::expected::makeValue(std::move(json));
+          }
+          if (attempt == 0) {
+            // Older solc does not accept "shanghai"; retry with defaults.
+            continue;
+          }
+          return iroha::expected::makeError(
+              "solc failed:\n" + (err.empty() ? json : err));
+        }
+        return iroha::expected::makeError("solc failed");
+      }
+
+      /// Parse `solc --combined-json bin` output and return all deployable
+      /// contracts as (key, creation-bytecode-hex) pairs. The key has the
+      /// form "<source>:<ContractName>".
+      iroha::expected::Result<
+          std::vector<std::pair<std::string, std::string>>,
+          std::string>
+      extractContracts(const std::string &json) {
+        nlohmann::json doc;
+        try {
+          doc = nlohmann::json::parse(json);
+        } catch (const nlohmann::json::exception &e) {
+          return iroha::expected::makeError(
+              std::string("cannot parse solc output: ") + e.what());
+        }
+        const auto contracts_it = doc.find("contracts");
+        if (contracts_it == doc.end() || !contracts_it->is_object()) {
+          return iroha::expected::makeError(
+              "solc output does not contain contracts");
+        }
+
+        std::vector<std::pair<std::string, std::string>> result;
+        for (const auto &[key, value] : contracts_it->items()) {
+          std::string bin;
+          if (value.is_object()) {
+            if (auto it = value.find("bin");
+                it != value.end() && it->is_string()) {
+              bin = it->get<std::string>();
+            }
+          }
+          if (bin.empty() || bin == "0x") {
+            continue;
+          }
+          if (bin.rfind("0x", 0) == 0) {
+            bin = bin.substr(2);
+          }
+          result.emplace_back(key, std::move(bin));
+        }
+        if (result.empty()) {
+          return iroha::expected::makeError(
+              "no deployable contract found in the sources");
+        }
+        return iroha::expected::makeValue(std::move(result));
+      }
+
+      /// Read a multiline Solidity source from stdin. The input ends with
+      /// a line containing only a dot or EOF.
+      std::string readPastedSource() {
+        std::cout << "Paste the Solidity source code, then a line "
+                     "containing only '.' to finish:"
+                  << std::endl;
+        std::string source;
+        std::string line;
+        while (std::getline(std::cin, line)) {
+          if (line == ".") {
+            break;
+          }
+          source += line;
+          source += '\n';
+        }
+        return source;
+      }
+
+      bool isHexString(const std::string &value) {
+        return !value.empty() &&
+               std::all_of(value.begin(),
+                           value.end(),
+                           [](unsigned char c) {
+                             return std::isxdigit(c) != 0;
+                           });
+      }
+
+      /// Strip an optional 0x prefix from hex input.
+      std::string stripHexPrefix(std::string value) {
+        if (value.rfind("0x", 0) == 0 || value.rfind("0X", 0) == 0) {
+          value = value.substr(2);
+        }
+        return value;
+      }
     }  // namespace
 
     void InteractiveTransactionCli::createCommandMenu() {
@@ -83,7 +333,10 @@ namespace iroha_cli {
           {DETACH_ROLE, "Detach role from account"},
           {GRANT_PERM, "Grant permission over your account"},
           {REVOKE_PERM, "Revoke permission from account"},
-          {SET_ACC_KV, "Set account key/value detail"}
+          {SET_ACC_KV, "Set account key/value detail"},
+          {DEPLOY_CONTRACT,
+           "Deploy smart contract from Solidity source (needs solc)"},
+          {CALL_CONTRACT, "Call deployed smart contract (EVM)"}
           // commands_description_map_
       };
 
@@ -142,7 +395,14 @@ namespace iroha_cli {
           {DETACH_ROLE, makeParamsDescription({acc_id, role})},
           {GRANT_PERM, makeParamsDescription({acc_id, perm})},
           {REVOKE_PERM, makeParamsDescription({acc_id, perm})},
-          {SET_ACC_KV, makeParamsDescription({acc_id, "key", "value"})}
+          {SET_ACC_KV, makeParamsDescription({acc_id, "key", "value"})},
+          {DEPLOY_CONTRACT,
+           makeParamsDescription(
+               {".sol file path or 'paste' to enter source code"})},
+          {CALL_CONTRACT,
+           makeParamsDescription({"contract address (hex)",
+                                  "call data (hex, e.g. function selector "
+                                  "+ ABI args)"})}
           // command parameters descriptions
       };
 
@@ -163,7 +423,9 @@ namespace iroha_cli {
           {DETACH_ROLE, &InteractiveTransactionCli::parseDetachRole},
           {GRANT_PERM, &InteractiveTransactionCli::parseGrantPermission},
           {REVOKE_PERM, &InteractiveTransactionCli::parseRevokePermission},
-          {SET_ACC_KV, &InteractiveTransactionCli::parseSetAccountDetail}
+          {SET_ACC_KV, &InteractiveTransactionCli::parseSetAccountDetail},
+          {DEPLOY_CONTRACT, &InteractiveTransactionCli::parseDeployContract},
+          {CALL_CONTRACT, &InteractiveTransactionCli::parseCallContract}
           // Command parsers
       };
 
@@ -529,6 +791,136 @@ namespace iroha_cli {
       auto value = params[2];
       return makeApplier([account_id, key, value](iroha_lib::Tx &tx) {
         tx.setAccountDetail(account_id, key, value);
+      });
+    }
+
+    std::shared_ptr<TxCommandApplier>
+    InteractiveTransactionCli::parseDeployContract(
+        std::vector<std::string> params) {
+      std::string sol_file = params[0];
+      std::filesystem::path pasted_file;
+      if (sol_file == "paste" || sol_file == "-") {
+        const auto source = readPastedSource();
+        if (source.empty()) {
+          std::cout << "Empty source code" << std::endl;
+          return nullptr;
+        }
+        pasted_file = tempFilePath(".sol");
+        {
+          std::ofstream out(pasted_file, std::ios::binary);
+          if (!out) {
+            std::cout << "Cannot create temporary file" << std::endl;
+            return nullptr;
+          }
+          out << source;
+        }
+        sol_file = pasted_file.string();
+      } else {
+        std::error_code ec;
+        if (!std::filesystem::exists(sol_file, ec)) {
+          std::cout << "File '" << sol_file << "' does not exist"
+                    << std::endl;
+          return nullptr;
+        }
+      }
+
+      const auto solc = findSolcBinary();
+      if (solc.empty()) {
+        std::cout << "solc not found. Install solc or py-solc-x "
+                     "(binaries under ~/.solcx) and retry."
+                  << std::endl;
+        if (!pasted_file.empty()) {
+          std::error_code ec;
+          std::filesystem::remove(pasted_file, ec);
+        }
+        return nullptr;
+      }
+
+      auto json = compileSolidity(solc, sol_file);
+      if (!pasted_file.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(pasted_file, ec);
+      }
+      if (!json.has_value()) {
+        std::cout << json.error() << std::endl;
+        return nullptr;
+      }
+
+      auto contracts = extractContracts(json.value());
+      if (!contracts.has_value()) {
+        std::cout << contracts.error() << std::endl;
+        return nullptr;
+      }
+
+      auto &list = contracts.value();
+      std::string selected_key;
+      std::string bytecode;
+      if (list.size() == 1) {
+        selected_key = list[0].first;
+        bytecode = list[0].second;
+        std::cout << "Compiled contract: " << selected_key << std::endl;
+      } else {
+        std::cout << "Multiple contracts found:" << std::endl;
+        for (size_t i = 0; i < list.size(); ++i) {
+          const auto colon = list[i].first.rfind(':');
+          std::cout << "  " << (i + 1) << ". "
+                    << (colon == std::string::npos
+                            ? list[i].first
+                            : list[i].first.substr(colon + 1))
+                    << "  (" << list[i].first << ")" << std::endl;
+        }
+        auto choice = promptString("Enter contract number or name> ");
+        if (!choice) {
+          return nullptr;
+        }
+        const std::string input = *choice;
+        bool matched = false;
+        for (size_t i = 0; i < list.size(); ++i) {
+          const auto colon = list[i].first.rfind(':');
+          const std::string short_name =
+              colon == std::string::npos ? list[i].first
+                                         : list[i].first.substr(colon + 1);
+          if (input == std::to_string(i + 1) || input == list[i].first ||
+              input == short_name) {
+            selected_key = list[i].first;
+            bytecode = list[i].second;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          std::cout << "Unknown contract '" << input << "'" << std::endl;
+          return nullptr;
+        }
+      }
+
+      std::cout << "Contract '" << selected_key << "' compiled: "
+                << bytecode.size() / 2 << " bytes of bytecode" << std::endl;
+      std::cout << "After the transaction is committed, query "
+                   "get_eng_receipts <tx_hash> for the contract address."
+                << std::endl;
+      return makeApplier([bytecode, caller = creator_](iroha_lib::Tx &tx) {
+        tx.callEngine(caller, std::nullopt, bytecode);
+      });
+    }
+
+    std::shared_ptr<TxCommandApplier>
+    InteractiveTransactionCli::parseCallContract(
+        std::vector<std::string> params) {
+      auto callee = stripHexPrefix(params[0]);
+      auto input = stripHexPrefix(params[1]);
+      if (!isHexString(callee) || callee.size() != 40) {
+        std::cout << "Contract address must be a 20-byte hex string"
+                  << std::endl;
+        return nullptr;
+      }
+      if (!input.empty() && !isHexString(input)) {
+        std::cout << "Call data must be a hex string" << std::endl;
+        return nullptr;
+      }
+      return makeApplier([callee, input, caller = creator_](
+                             iroha_lib::Tx &tx) {
+        tx.callEngine(caller, callee, input);
       });
     }
 

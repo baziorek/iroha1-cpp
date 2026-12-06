@@ -11,7 +11,7 @@
 #include <utility>
 
 #include "ametsuchi/impl/block_index_impl.hpp"
-#include "ametsuchi/impl/rocksdb_burrow_storage.hpp"
+#include "ametsuchi/impl/rocksdb_evm_storage.hpp"
 #include "ametsuchi/impl/rocksdb_command_executor.hpp"
 #include "ametsuchi/impl/rocksdb_common.hpp"
 #include "ametsuchi/impl/rocksdb_indexer.hpp"
@@ -87,11 +87,11 @@ ExecutorItfTarget RocksDBExecutorTestParam::getExecutorItfParam() const {
   return executor_itf_target_;
 }
 
-std::unique_ptr<iroha::ametsuchi::BurrowStorage>
-RocksDBExecutorTestParam::makeBurrowStorage(
+std::unique_ptr<iroha::ametsuchi::EvmStorage>
+RocksDBExecutorTestParam::makeEvmStorage(
     std::string const &tx_hash,
     shared_model::interface::types::CommandIndexType cmd_index) const {
-  return std::make_unique<RocksdbBurrowStorage>(*common_, tx_hash, cmd_index);
+  return std::make_unique<RocksdbEvmStorage>(*common_, tx_hash, cmd_index);
 }
 
 std::shared_ptr<iroha::ametsuchi::BlockIndex>

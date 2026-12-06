@@ -214,9 +214,7 @@ getCommonObjectsFactory() {
 
 int main(int argc, char *argv[]) {
   auto version = std::string(iroha::kGitPrettyVersion);
-#if defined(USE_BURROW)
-  version += " burrow";
-#endif
+  version += " evmone";
 #if defined(USE_LIBURSA)
   version += " ursa";
 #endif

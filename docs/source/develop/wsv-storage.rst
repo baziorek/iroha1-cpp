@@ -42,7 +42,7 @@ Main tables (created in ``irohad/main/impl/pg_connection_init.cpp``):
     "``peer`` / ``sync_peer``", "validating and syncing peers"
     "``tx_positions`` / ``tx_status_by_hash``", "transaction positions and statuses"
     "``setting``", "node settings (e.g. description size limit)"
-    "``engine_calls`` / ``burrow_*``", "CallEngine receipts and Burrow (EVM) storage"
+    "``engine_calls`` / ``burrow_*``", "CallEngine receipts and EVM (evmone) storage — table names kept for compatibility with the former Burrow integration"
 
 RocksDB backend
 ===============

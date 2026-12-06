@@ -13,6 +13,7 @@
 #include "model/generators/query_generator.hpp"
 #include "model/generators/signature_generator.hpp"
 #include "model/queries/get_asset_info.hpp"
+#include "model/queries/get_engine_receipts.hpp"
 #include "model/queries/get_roles.hpp"
 #include "model/sha3_hash.hpp"
 
@@ -39,7 +40,8 @@ TEST(QuerySerializerTest, ClassHandlerTest) {
       std::make_shared<GetAccountAssets>(),
       std::make_shared<GetSignatories>(),
       std::make_shared<GetAccountAssetTransactions>(),
-      std::make_shared<GetAccountTransactions>()};
+      std::make_shared<GetAccountTransactions>(),
+      std::make_shared<GetEngineReceipts>()};
   for (const auto &command : commands) {
     auto ser = factory.serialize(command);
     auto des = factory.deserialize(ser);

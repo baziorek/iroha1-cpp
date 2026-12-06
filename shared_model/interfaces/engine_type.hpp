@@ -11,6 +11,7 @@ namespace shared_model::interface {
   /// Type of smart contract engine.
   enum class EngineType {
     kSolidity = 0,
+    kEvmone = 1,
   };
 
 }  // namespace shared_model::interface

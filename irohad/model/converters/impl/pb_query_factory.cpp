@@ -11,6 +11,7 @@
 #include "model/queries/get_account_assets.hpp"
 #include "model/queries/get_account_detail.hpp"
 #include "model/queries/get_asset_info.hpp"
+#include "model/queries/get_engine_receipts.hpp"
 #include "model/queries/get_roles.hpp"
 #include "model/queries/get_signatories.hpp"
 #include "model/queries/get_transactions.hpp"
@@ -40,6 +41,8 @@ namespace iroha {
         serializers_[typeid(GetAssetInfo)] =
             &PbQueryFactory::serializeGetAssetInfo;
         serializers_[typeid(GetRoles)] = &PbQueryFactory::serializeGetRoles;
+        serializers_[typeid(GetEngineReceipts)] =
+            &PbQueryFactory::serializeGetEngineReceipts;
       }
 
       optional_ptr<model::Query> PbQueryFactory::deserialize(
@@ -126,6 +129,13 @@ namespace iroha {
             case Query_Payload::QueryCase::kGetRolePermissions: {
               const auto &pb_cast = pl.get_role_permissions();
               val = std::make_shared<GetRolePermissions>(pb_cast.role_id());
+              break;
+            }
+            case Query_Payload::QueryCase::kGetEngineReceipts: {
+              const auto &pb_cast = pl.get_engine_receipts();
+              auto query = GetEngineReceipts();
+              query.tx_hash = pb_cast.tx_hash();
+              val = std::make_shared<model::GetEngineReceipts>(query);
               break;
             }
             default: {
@@ -291,6 +301,17 @@ namespace iroha {
         auto pb_query_mut =
             pb_query.mutable_payload()->mutable_get_role_permissions();
         pb_query_mut->set_role_id(role);
+        return pb_query;
+      }
+
+      protocol::Query PbQueryFactory::serializeGetEngineReceipts(
+          std::shared_ptr<const Query> query) const {
+        protocol::Query pb_query;
+        serializeQueryMetaData(pb_query, query);
+        auto tmp = std::static_pointer_cast<const GetEngineReceipts>(query);
+        auto pb_query_mut =
+            pb_query.mutable_payload()->mutable_get_engine_receipts();
+        pb_query_mut->set_tx_hash(tmp->tx_hash);
         return pb_query;
       }
 
