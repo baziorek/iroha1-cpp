@@ -16,6 +16,10 @@ CallEngine::CallEngine(iroha::protocol::Command &command)
         CallEngine_EngineType_kSolidity:
       type_ = shared_model::interface::EngineType::kSolidity;
       break;
+    case iroha::protocol::CallEngine::EngineType::
+        CallEngine_EngineType_kEvmone:
+      type_ = shared_model::interface::EngineType::kEvmone;
+      break;
     default:
       assert(false);
   }

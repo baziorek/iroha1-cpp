@@ -1,0 +1,46 @@
+// Copyright Soramitsu Co., Ltd. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// Wire-compatible C++ representation of Burrow's acm.Account protobuf
+// (protobuf/acm.proto + permission.proto + crypto.proto from
+// github.com/hyperledger/burrow). Field numbers and types match exactly so
+// blobs stored by the Burrow-based implementation remain readable.
+
+syntax = "proto3";
+
+package acm_state;
+
+message PublicKey {
+  uint32 curve_type = 1;
+  bytes public_key = 2;
+}
+
+message BasePermissions {
+  uint64 perms = 1;
+  uint64 set_bit = 2;
+}
+
+message AccountPermissions {
+  BasePermissions base = 1;
+  repeated string roles = 2;
+}
+
+message ContractMeta {
+  bytes code_hash = 1;
+  bytes metadata_hash = 2;
+  string metadata = 3;
+}
+
+message Account {
+  bytes address = 1;
+  PublicKey public_key = 2;
+  uint64 sequence = 3;
+  uint64 balance = 4;
+  bytes evm_code = 5;
+  AccountPermissions permissions = 6;
+  bytes wasm_code = 7;
+  bytes code_hash = 8;
+  repeated ContractMeta contract_meta = 9;
+  bytes forebear = 10;
+  string native_name = 11;
+}

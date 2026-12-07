@@ -115,6 +115,12 @@ namespace iroha {
         optional_ptr<Command> deserializeRevokePermission(
             const rapidjson::Value &document);
 
+        // CallEngine
+        rapidjson::Document serializeCallEngine(
+            std::shared_ptr<Command> command);
+        optional_ptr<Command> deserializeCallEngine(
+            const rapidjson::Value &document);
+
         // Abstract
         rapidjson::Document serializeAbstractCommand(
             std::shared_ptr<Command> command);

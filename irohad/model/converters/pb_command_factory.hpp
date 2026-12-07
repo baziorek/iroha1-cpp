@@ -14,6 +14,7 @@
 #include "model/commands/add_peer.hpp"
 #include "model/commands/add_signatory.hpp"
 #include "model/commands/append_role.hpp"
+#include "model/commands/call_engine.hpp"
 #include "model/commands/create_account.hpp"
 #include "model/commands/create_asset.hpp"
 #include "model/commands/create_domain.hpp"
@@ -125,6 +126,12 @@ namespace iroha {
             const model::RevokePermission &command);
         model::RevokePermission deserializeRevokePermission(
             const protocol::RevokePermission &command);
+
+        // Call Engine
+        protocol::CallEngine serializeCallEngine(
+            const model::CallEngine &command);
+        model::CallEngine deserializeCallEngine(
+            const protocol::CallEngine &command);
 
         // Set Account Detail
         protocol::SetAccountDetail serializeSetAccountDetail(

@@ -10,6 +10,7 @@
 #include "model/converters/pb_transaction_factory.hpp"
 #include "model/generators/query_generator.hpp"
 #include "model/queries/get_asset_info.hpp"
+#include "model/queries/get_engine_receipts.hpp"
 #include "model/queries/get_roles.hpp"
 #include "model/sha3_hash.hpp"
 
@@ -139,5 +140,11 @@ TEST(PbQueryFactoryTest, get_role_permissions) {
 
 TEST(PbQueryFactoryTest, get_asset_info) {
   auto query = QueryGenerator{}.generateGetAssetInfo();
+  runQueryTest(query);
+}
+
+TEST(PbQueryFactoryTest, get_engine_receipts) {
+  auto query = std::make_shared<GetEngineReceipts>();
+  query->tx_hash = "abcdef1234";
   runQueryTest(query);
 }

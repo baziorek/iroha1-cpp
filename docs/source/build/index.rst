@@ -68,8 +68,7 @@ You can find all the Iroha Docker Images by `searching the Docker Hub <https://h
 
 There are currently the following images:
 
-- ``iroha`` -- general build of Iroha 1.x (upstream artifact on Docker Hub);
-- ``iroha-burrow`` -- build that has Iroha 1.x with `Burrow integration <../integrations/index.html#hyperledger-burrow>`_ (upstream Burrow is EOL; the integration remains functional);
+- ``iroha`` -- general build of Iroha 1.x with the built-in EVM engine (`evmone`) for `EVM smart contracts <../integrations/index.html#evm-smart-contracts>`_ (upstream artifact on Docker Hub);
 - ``iroha-ursa`` -- build that has Iroha 1.x with `Ursa integration <../integrations/index.html#hyperledger-ursa>`_ (deprecated: Ursa is EOL);
 - ``iroha2`` -- Iroha 2 build;
 - ``iroha-builder`` -- a special image that allows you to run an Iroha builder within Docker.
@@ -167,12 +166,6 @@ Use this code to install environment dependencies on Debian-based Linux distro.
   additionally requires ``jq`` and ``postgresql-client`` (for ``psql``)
   on the machine running the tests.
 
-.. Important:: If you would like to use `Burrow integration <../integrations/burrow.html>`_ you will also need GO. Install it following the instructions on `the official website <https://golang.org/doc/install>`_ and then use the following command:
-
-.. code-block:: shell
-
-  go get github.com/golang/protobuf/protoc-gen-go
-
 .. note::  If you are willing to actively develop Iroha and to build shared
   libraries, please consider installing the
   `latest release <https://cmake.org/download/>`_ of CMake.
@@ -202,12 +195,6 @@ to install all environment dependencies with Homebrew:
 .. hint:: To install the Homebrew itself please run
 
   ``ruby -e "$(curl -fsSL https://raw.githubusercontent.com/homebrew/install/master/install)"``
-
-.. Important:: If you would like to use `Burrow integration <../integrations/burrow.html>`_ you will also need GO. Install it following the instructions on `the official website <https://golang.org/doc/install>`_ and then use the following command:
-
-.. code-block:: shell
-
-  go get github.com/golang/protobuf/protoc-gen-go
 
 Now you are ready to `install Iroha dependencies <#installing-dependencies-with-vcpkg-dependency-manager>`_.
 
@@ -306,9 +293,9 @@ Building Iroha
 
 .. code-block:: shell
 
-  cmake -B build -DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg-build/scripts/buildsystems/vcpkg.cmake . -DCMAKE_BUILD_TYPE=RELEASE   -GNinja -DUSE_BURROW=OFF -DUSE_LIBURSA=OFF -DTESTING=OFF -DPACKAGE_DEB=OFF
+  cmake -B build -DCMAKE_TOOLCHAIN_FILE=$PWD/vcpkg-build/scripts/buildsystems/vcpkg.cmake . -DCMAKE_BUILD_TYPE=RELEASE   -GNinja -DUSE_LIBURSA=OFF -DTESTING=OFF -DPACKAGE_DEB=OFF
 
-The cmake parameters such as ``-DUSE_BURROW=ON`` are exactly the parameters you can choose for your very special build. You can see the full list and description of these parameters `here <#cmake-parameters>`_.
+The cmake parameters are exactly the parameters you can choose for your very special build. You can see the full list and description of these parameters `here <#cmake-parameters>`_.
 
 2. Run 
 
@@ -362,14 +349,13 @@ Main Parameters
 +----------------------------------+                 +---------+------------------------------------------------------------------------+
 | USE_LIBURSA                      |                 | OFF     | Enables usage of the HL Ursa cryptography instead of the standard one  |
 +----------------------------------+                 +---------+------------------------------------------------------------------------+
-| USE_BURROW                       |                 | OFF     | Enables the HL Burrow EVM integration                                  |
 +----------------------------------+-----------------+---------+------------------------------------------------------------------------+
 
-.. warning:: The ``USE_LIBURSA`` option is **deprecated**: Hyperledger Ursa reached End of Life on 27 April 2023 and is no longer maintained, so that integration is kept for compatibility with older deployments only. The ``USE_BURROW`` option enables the HL Burrow EVM integration — upstream Burrow reached End of Life on 12 May 2022, but the Iroha-side integration is functional and maintained.
+.. warning:: The ``USE_LIBURSA`` option is **deprecated**: Hyperledger Ursa reached End of Life on 27 April 2023 and is no longer maintained, so that integration is kept for compatibility with older deployments only.
 
 .. note:: If you would like to use HL Ursa cryptography for your build, please install `Rust <https://www.rust-lang.org/tools/install>`_ in addition to other dependencies. Learn more about HL Ursa integration `here <../integrations/index.html#hyperledger-ursa>`_.
 
-  If you want to use HL Burrow integration, do not forget to first install `Go <https://golang.org/doc/install>`_ and then `protoc-gen-go <https://developers.google.com/protocol-buffers/docs/reference/go-generated>`_. Learn more about `HL Burrow Integration <../integrations/index.html#hyperledger-burrow>`_.
+  The EVM engine (`evmone`) is built in by default — no extra dependencies are needed. Learn more about `EVM smart contracts <../integrations/index.html#evm-smart-contracts>`_.
 
 Packaging Specific Parameters
 """""""""""""""""""""""""""""

@@ -32,7 +32,8 @@ namespace iroha_cli {
           {GET_ACC_SIGN, "Get Account's Signatories"},
           {GET_ROLES, "Get all current roles in the system"},
           {GET_AST_INFO, "Get information about asset"},
-          {GET_ROLE_PERM, "Get all permissions related to role"}
+          {GET_ROLE_PERM, "Get all permissions related to role"},
+          {GET_ENG_RECEIPTS, "Get EVM engine receipts for a transaction"}
           // description_map_
       };
 
@@ -50,7 +51,8 @@ namespace iroha_cli {
           {GET_ACC_SIGN, makeParamsDescription({acc_id})},
           {GET_ROLES, makeParamsDescription({})},
           {GET_AST_INFO, makeParamsDescription({ast_id})},
-          {GET_ROLE_PERM, makeParamsDescription({role_id})}
+          {GET_ROLE_PERM, makeParamsDescription({role_id})},
+          {GET_ENG_RECEIPTS, makeParamsDescription({"transaction hash"})}
           // query_params_map_
       };
 
@@ -64,7 +66,9 @@ namespace iroha_cli {
           {GET_ACC_SIGN, &InteractiveQueryCli::parseGetSignatories},
           {GET_ROLE_PERM, &InteractiveQueryCli::parseGetRolePermissions},
           {GET_ROLES, &InteractiveQueryCli::parseGetRoles},
-          {GET_AST_INFO, &InteractiveQueryCli::parseGetAssetInfo}
+          {GET_AST_INFO, &InteractiveQueryCli::parseGetAssetInfo},
+          {GET_ENG_RECEIPTS,
+           &InteractiveQueryCli::parseGetEngineReceipts}
           // query_handlers_
       };
 
@@ -242,6 +246,17 @@ namespace iroha_cli {
     InteractiveQueryCli::parseGetRolePermissions(QueryParams params) {
       auto query = makeQuery();
       query->getRolePermissions(creator_, params[0]);
+      return query;
+    }
+
+    std::shared_ptr<iroha_lib::Query>
+    InteractiveQueryCli::parseGetEngineReceipts(QueryParams params) {
+      auto tx_hash = params[0];
+      if (tx_hash.rfind("0x", 0) == 0 || tx_hash.rfind("0X", 0) == 0) {
+        tx_hash = tx_hash.substr(2);
+      }
+      auto query = makeQuery();
+      query->getEngineReceipts(tx_hash);
       return query;
     }
 

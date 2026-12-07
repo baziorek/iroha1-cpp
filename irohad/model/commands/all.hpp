@@ -10,6 +10,7 @@
 #include "add_peer.hpp"
 #include "add_signatory.hpp"
 #include "append_role.hpp"
+#include "call_engine.hpp"
 #include "create_account.hpp"
 #include "create_asset.hpp"
 #include "create_domain.hpp"

@@ -1,10 +1,10 @@
 /// @file CallEngineExample.cpp
-/// @brief End-to-end Burrow (EVM) example: grants the user account the
+/// @brief End-to-end EVM example: grants the user account the
 /// can_call_engine role permission, deploys a minimal Solidity contract
 /// through a CallEngine command, calls its setter and getter, and reads
 /// the getter result back via the GetEngineReceipts query.
 ///
-/// Requires an Iroha node built with Burrow support (USE_BURROW=ON).
+/// Requires an Iroha node built with EVM support (evmone engine).
 /// Connection settings come from environment variables (see common.hpp):
 /// IROHA_HOST_ADDR, IROHA_PORT, ADMIN_ACCOUNT_ID, ADMIN_PRIVATE_KEY.
 

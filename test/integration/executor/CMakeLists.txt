@@ -16,7 +16,7 @@ target_link_libraries(executor_fixture_param_postgres
     ametsuchi
     executor_fixture_param
     GTest::gmock
-    postgres_burrow_storage
+    postgres_evm_storage
     postgres_indexer
     shared_model_proto_backend
     test_db_manager
@@ -26,7 +26,7 @@ target_link_libraries(executor_fixture_param_postgres
 add_library(executor_fixture_param_rocksdb executor_fixture_param_rocksdb.cpp)
 target_link_libraries(executor_fixture_param_rocksdb
     ametsuchi_rocksdb
-    rocksdb_burrow_storage
+    rocksdb_evm_storage
     executor_fixture_param
     GTest::gmock
     rocksdb_indexer

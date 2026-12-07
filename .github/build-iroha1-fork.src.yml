@@ -354,7 +354,7 @@ jobs:
           case $features in
             normal) echo >>$GITHUB_ENV  CMAKE_USE=""; features= ;;
             ursa)   echo >>$GITHUB_ENV  CMAKE_USE="-DUSE_LIBURSA=ON";;
-            burrow) echo >>$GITHUB_ENV  CMAKE_USE="-DUSE_BURROW=ON";;
+            burrow) echo >>$GITHUB_ENV  CMAKE_USE="";;  ## legacy alias: Burrow removed, evmone is built unconditionally
             *) echo "::error::Unknown features '$features'"; false ;;
           esac
           echo >>$GITHUB_ENV  features="$features"

@@ -43,7 +43,7 @@ struct AcceptanceTest : AcceptanceFixture,
   }
 };
 
-// ToDo burrow with rocksdb
+// ToDo EVM with rocksdb
 INSTANTIATE_TEST_SUITE_P_DifferentStorageTypes_list(
     AcceptanceTest, testing::Values(StorageType::kPostgres));
 

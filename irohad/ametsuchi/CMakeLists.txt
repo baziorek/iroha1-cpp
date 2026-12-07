@@ -80,14 +80,6 @@ target_link_libraries(tx_executor
     common
     )
 
-add_library(proto_command_executor
-    impl/proto_command_executor.cpp
-    )
-target_link_libraries(proto_command_executor
-    shared_model_proto_backend
-    shared_model_stateless_validation
-    )
-
 add_library(query_executor_base
     impl/query_executor_base.cpp
     )
@@ -111,16 +103,6 @@ target_link_libraries(postgres_query_executor
     )
 target_compile_definitions(postgres_query_executor
     PRIVATE SOCI_USE_BOOST HAVE_BOOST
-    )
-
-add_library(proto_specific_query_executor
-    impl/proto_specific_query_executor.cpp
-    )
-target_link_libraries(proto_specific_query_executor
-    postgres_query_executor
-    rocksdb_query_executor
-    shared_model_proto_backend
-    shared_model_stateless_validation
     )
 
 add_library(ametsuchi
@@ -184,18 +166,11 @@ target_link_libraries(rocksdb_indexer
     RocksDB::rocksdb
     )
 
-add_library(common_burrow_storage
-    impl/burrow_storage.cpp
+add_library(rocksdb_evm_storage
+    impl/rocksdb_evm_storage.cpp
     )
-target_link_libraries(common_burrow_storage 
+target_link_libraries(rocksdb_evm_storage
     common
-    )
-
-add_library(rocksdb_burrow_storage
-    impl/rocksdb_burrow_storage.cpp
-    )
-target_link_libraries(rocksdb_burrow_storage
-    common_burrow_storage
     RocksDB::rocksdb
     )
 
@@ -203,24 +178,43 @@ target_compile_definitions(postgres_indexer
     PRIVATE SOCI_USE_BOOST HAVE_BOOST
     )
 
-add_library(postgres_burrow_storage
-    impl/postgres_burrow_storage.cpp
+add_library(postgres_evm_storage
+    impl/postgres_evm_storage.cpp
     )
-target_link_libraries(postgres_burrow_storage 
-    common_burrow_storage
+target_link_libraries(postgres_evm_storage
+    common
+    )
+
+# Wire-compatible acm.Account protobuf used by the EVM engine state.
+find_package(nlohmann_json CONFIG REQUIRED)
+set(SCHEMA_PATH ${CMAKE_CURRENT_SOURCE_DIR})
+compile_proto_to_cpp(proto/acm_state.proto)
+
+add_library(evm_one_vm_caller
+    impl/evm/evm_account_state.cpp
+    impl/evm/evm_abi.cpp
+    impl/evm/evm_state.cpp
+    impl/evm/evm_host.cpp
+    impl/evm/evm_one_vm_caller.cpp
+    impl/evm/iroha_native.cpp
+    ${SCHEMA_OUT_DIR}/proto/acm_state.pb.cc
+    )
+target_link_libraries(evm_one_vm_caller
+    evmone
+    nlohmann_json::nlohmann_json
+    protobuf::libprotobuf
+    common
+    shared_model_interfaces
+    shared_model_proto_backend
+    shared_model_stateless_validation
+    schema
+    )
+target_include_directories(evm_one_vm_caller
+    PUBLIC ${SCHEMA_OUT_DIR}
     )
 
 add_library(default_vm_call INTERFACE)
-if(USE_BURROW)
-    add_library(burrow_vm_caller impl/burrow_vm_caller.cpp)
-    target_link_libraries(burrow_vm_caller
-        burrow_vm_caller_generated
-        proto_command_executor
-        proto_specific_query_executor
-        )
-
-    target_link_libraries(default_vm_call INTERFACE burrow_vm_caller)
-endif()
+target_link_libraries(default_vm_call INTERFACE evm_one_vm_caller)
 
 target_link_libraries(ametsuchi
     default_vm_call
@@ -235,8 +229,8 @@ target_link_libraries(ametsuchi
     logger_manager
     libs_files
     common
-    postgres_burrow_storage
-    rocksdb_burrow_storage
+    postgres_evm_storage
+    rocksdb_evm_storage
     postgres_options
     shared_model_interfaces
     shared_model_plain_backend

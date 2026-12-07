@@ -202,20 +202,18 @@ target_link_libraries(peer_query_wsv_test
     sync_subscription
     )
 
-if(USE_BURROW)
-  addtest(postgres_burrow_storage_test postgres_burrow_storage_test.cpp)
-  target_link_libraries(postgres_burrow_storage_test
-      postgres_burrow_storage
+  addtest(postgres_evm_storage_test postgres_evm_storage_test.cpp)
+  target_link_libraries(postgres_evm_storage_test
+      postgres_evm_storage
       shared_model_utils
       test_db_manager
       test_logger
       )
 
-  addtest(rocksdb_burrow_storage_test rocksdb_burrow_storage_test.cpp)
-  target_link_libraries(rocksdb_burrow_storage_test
-      rocksdb_burrow_storage
+  addtest(rocksdb_evm_storage_test rocksdb_evm_storage_test.cpp)
+  target_link_libraries(rocksdb_evm_storage_test
+      rocksdb_evm_storage
       RocksDB::rocksdb
       common
       shared_model_utils
       )
-endif()

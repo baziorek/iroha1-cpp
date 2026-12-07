@@ -10,7 +10,7 @@
 #include <boost/algorithm/string.hpp>
 #include <variant>
 #include "ametsuchi/impl/executor_common.hpp"
-#include "ametsuchi/impl/rocksdb_burrow_storage.hpp"
+#include "ametsuchi/impl/rocksdb_evm_storage.hpp"
 #include "ametsuchi/impl/rocksdb_specific_query_executor.hpp"
 #include "ametsuchi/setting_query.hpp"
 #include "ametsuchi/vm_caller.hpp"
@@ -373,7 +373,7 @@ RocksDbCommandExecutor::ExecutionResult RocksDbCommandExecutor::operator()(
                                      Role::kCallEngine,
                                      Grantable::kCallEngineOnMyBehalf));
 
-  RocksdbBurrowStorage burrow_storage(common, tx_hash, cmd_index);
+  RocksdbEvmStorage evm_storage(common, tx_hash, cmd_index);
   return vm_caller_->get()
       .call(
           tx_hash,
@@ -386,26 +386,26 @@ RocksDbCommandExecutor::ExecutionResult RocksDbCommandExecutor::operator()(
                                                               ->get()}
               : std::optional<shared_model::interface::types::
                                   EvmCalleeHexStringView>{std::nullopt},
-          burrow_storage,
+          evm_storage,
           *this,
           *specific_query_executor_)
       .match(
           [&](const auto &value) -> RocksDbCommandExecutor::ExecutionResult {
-            if (!burrow_storage.getCallId())
-              if (auto result = burrow_storage.initCallId();
+            if (!evm_storage.getCallId())
+              if (auto result = evm_storage.initCallId();
                   expected::hasError(result))
                 return makeError<void>(command_error::kInternalError,
                                        "initCallId error: {}",
                                        result.assumeError());
 
-            assert(burrow_storage.getCallId());
+            assert(evm_storage.getCallId());
             if (command.callee()) {
               common.valueBuffer() = *command.callee();
               common.valueBuffer() += '|';
               if (value.value)
                 common.valueBuffer() += *value.value;
               if (auto result = forCallEngineCallResponse<kDbOperation::kPut>(
-                      common, *burrow_storage.getCallId());
+                      common, *evm_storage.getCallId());
                   expected::hasError(result))
                 return makeError<void>(
                     result.assumeError().code,
@@ -415,7 +415,7 @@ RocksDbCommandExecutor::ExecutionResult RocksDbCommandExecutor::operator()(
               if (value.value)
                 common.valueBuffer() = *value.value;
               if (auto result = forCallEngineDeploy<kDbOperation::kPut>(
-                      common, *burrow_storage.getCallId());
+                      common, *evm_storage.getCallId());
                   expected::hasError(result))
                 return makeError<void>(
                     result.assumeError().code,

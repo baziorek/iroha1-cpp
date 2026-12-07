@@ -11,6 +11,7 @@
 #include "model/commands/add_peer.hpp"
 #include "model/commands/add_signatory.hpp"
 #include "model/commands/append_role.hpp"
+#include "model/commands/call_engine.hpp"
 #include "model/commands/create_account.hpp"
 #include "model/commands/create_asset.hpp"
 #include "model/commands/create_domain.hpp"
@@ -57,7 +58,8 @@ TEST_F(JsonCommandTest, ClassHandlerTest) {
       std::make_shared<RemoveSignatory>(),
       std::make_shared<SetQuorum>("", 0),
       std::make_shared<TransferAsset>(),
-      std::make_shared<DetachRole>()};
+      std::make_shared<DetachRole>(),
+      std::make_shared<CallEngine>()};
   for (const auto &command : commands) {
     auto ser = factory.serializeAbstractCommand(command);
     auto des = factory.deserializeAbstractCommand(ser);
@@ -305,6 +307,30 @@ TEST_F(JsonCommandTest, revoke_permission) {
       std::make_shared<RevokePermission>("admin@test", "can_read");
   auto json_command = factory.serializeRevokePermission(orig_command);
   auto serial_command = factory.deserializeRevokePermission(json_command);
+
+  ASSERT_TRUE(serial_command);
+  ASSERT_EQ(*orig_command, **serial_command);
+
+  command_converter_test(orig_command);
+}
+
+TEST_F(JsonCommandTest, call_engine) {
+  auto orig_command = std::make_shared<CallEngine>(
+      "admin@test", std::optional<std::string>{"abcdef"}, "60806040");
+  auto json_command = factory.serializeCallEngine(orig_command);
+  auto serial_command = factory.deserializeCallEngine(json_command);
+
+  ASSERT_TRUE(serial_command);
+  ASSERT_EQ(*orig_command, **serial_command);
+
+  command_converter_test(orig_command);
+}
+
+TEST_F(JsonCommandTest, call_engine_deploy) {
+  auto orig_command =
+      std::make_shared<CallEngine>("admin@test", std::nullopt, "60806040");
+  auto json_command = factory.serializeCallEngine(orig_command);
+  auto serial_command = factory.deserializeCallEngine(json_command);
 
   ASSERT_TRUE(serial_command);
   ASSERT_EQ(*orig_command, **serial_command);

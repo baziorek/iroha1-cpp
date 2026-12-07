@@ -12,6 +12,7 @@
 #include <set>
 
 #include "ametsuchi/impl/block_query_base.hpp"
+#include "ametsuchi/impl/evm/evm_one_vm_caller.hpp"
 #include "ametsuchi/impl/flat_file/flat_file.hpp"
 #include "ametsuchi/impl/flat_file_block_storage.hpp"
 #include "ametsuchi/impl/in_memory_block_storage_factory.hpp"
@@ -200,9 +201,7 @@ makeStorage() {
       query_response_factory_ =
           std::make_shared<shared_model::proto::ProtoQueryResponseFactory>();
   std::optional<std::unique_ptr<iroha::ametsuchi::VmCaller>> vm_caller_;
-#if 0 and defined(USE_BURROW)
-  vm_caller_ = std::make_unique<iroha::ametsuchi::BurrowVmCaller>();
-#endif
+  vm_caller_ = std::make_unique<iroha::ametsuchi::EvmOneVmCaller>();
   std::optional<std::reference_wrapper<const iroha::ametsuchi::VmCaller>>
       vm_caller_ref;
   if (vm_caller_) {

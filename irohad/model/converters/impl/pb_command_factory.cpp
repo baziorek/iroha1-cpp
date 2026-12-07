@@ -496,6 +496,29 @@ namespace iroha {
         return setAccountDetail;
       }
 
+      protocol::CallEngine PbCommandFactory::serializeCallEngine(
+          const model::CallEngine &command) {
+        protocol::CallEngine call_engine;
+        call_engine.set_type(protocol::CallEngine::kSolidity);
+        call_engine.set_caller(command.caller);
+        if (command.callee.has_value()) {
+          call_engine.set_callee(command.callee.value());
+        }
+        call_engine.set_input(command.input);
+        return call_engine;
+      }
+
+      model::CallEngine PbCommandFactory::deserializeCallEngine(
+          const protocol::CallEngine &command) {
+        model::CallEngine call_engine;
+        call_engine.caller = command.caller();
+        if (command.has_callee()) {
+          call_engine.callee = command.callee();
+        }
+        call_engine.input = command.input();
+        return call_engine;
+      }
+
       protocol::Command PbCommandFactory::serializeAbstractCommand(
           const model::Command &command) {
         PbCommandFactory commandFactory;
@@ -625,6 +648,13 @@ namespace iroha {
               new protocol::TransferAsset(serialized));
         }
 
+        // -----|CallEngine|-----
+        if (instanceof <model::CallEngine>(command)) {
+          auto serialized = commandFactory.serializeCallEngine(
+              static_cast<const model::CallEngine &>(command));
+          cmd.set_allocated_call_engine(new protocol::CallEngine(serialized));
+        }
+
         return cmd;
       }
 
@@ -745,6 +775,13 @@ namespace iroha {
           auto pb_command = command.transfer_asset();
           auto cmd = commandFactory.deserializeTransferAsset(pb_command);
           val = std::make_shared<model::TransferAsset>(cmd);
+        }
+
+        // -----|CallEngine|-----
+        if (command.has_call_engine()) {
+          auto pb_command = command.call_engine();
+          auto cmd = commandFactory.deserializeCallEngine(pb_command);
+          val = std::make_shared<model::CallEngine>(cmd);
         }
 
         return val;

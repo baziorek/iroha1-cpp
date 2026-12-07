@@ -80,6 +80,7 @@ namespace iroha_cli {
       const std::string GET_ROLES = "get_roles";
       const std::string GET_AST_INFO = "get_ast_info";
       const std::string GET_ROLE_PERM = "get_role_perm";
+      const std::string GET_ENG_RECEIPTS = "get_eng_receipts";
 
       // ------  Query parsers ---------
       using QueryHandler = std::shared_ptr<iroha_lib::Query>(
@@ -114,6 +115,8 @@ namespace iroha_cli {
       std::shared_ptr<iroha_lib::Query> parseGetRolePermissions(
           QueryParams params);
       std::shared_ptr<iroha_lib::Query> parseGetAssetInfo(
+          QueryParams params);
+      std::shared_ptr<iroha_lib::Query> parseGetEngineReceipts(
           QueryParams params);
 
       // ------ Result parsers -------

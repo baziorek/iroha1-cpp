@@ -11,7 +11,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <utility>
-#include "ametsuchi/burrow_storage.hpp"
+#include "ametsuchi/evm_storage.hpp"
 #include "ametsuchi/impl/block_index.hpp"
 #include "backend/protobuf/queries/proto_get_engine_receipts.hpp"
 #include "backend/protobuf/queries/proto_query.hpp"
@@ -210,10 +210,10 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
          cmd_idx < static_cast<CommandIndexType>(commands.size());
          ++cmd_idx) {
       auto const &cmd = commands[cmd_idx];
-      const auto burrow_storage =
-          getBackendParam().makeBurrowStorage(tx_hash, cmd_idx);
+      const auto evm_storage =
+          getBackendParam().makeEvmStorage(tx_hash, cmd_idx);
       for (auto const &log : cmd.logs) {
-        burrow_storage->storeLog(
+        evm_storage->storeLog(
             log.address, log.data, {log.topics.begin(), log.topics.end()});
       }
       prepareVmCallerForCommand(

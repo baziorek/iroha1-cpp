@@ -10,6 +10,7 @@
 #include "model/queries/get_account_assets.hpp"
 #include "model/queries/get_account_detail.hpp"
 #include "model/queries/get_asset_info.hpp"
+#include "model/queries/get_engine_receipts.hpp"
 #include "model/queries/get_roles.hpp"
 #include "model/queries/get_signatories.hpp"
 #include "model/queries/get_transactions.hpp"
@@ -37,7 +38,9 @@ namespace iroha {
             {"GetRoles", &JsonQueryFactory::deserializeGetRoles},
             {"GetRolePermissions",
              &JsonQueryFactory::deserializeGetRolePermissions},
-            {"GetAssetInfo", &JsonQueryFactory::deserializeGetAssetInfo}};
+            {"GetAssetInfo", &JsonQueryFactory::deserializeGetAssetInfo},
+            {"GetEngineReceipts",
+             &JsonQueryFactory::deserializeGetEngineReceipts}};
         // Serializers
         serializers_ = {
             {typeid(GetAccount), &JsonQueryFactory::serializeGetAccount},
@@ -56,7 +59,9 @@ namespace iroha {
             {typeid(GetAssetInfo), &JsonQueryFactory::serializeGetAssetInfo},
             {typeid(GetRoles), &JsonQueryFactory::serializeGetRoles},
             {typeid(GetRolePermissions),
-             &JsonQueryFactory::serializeGetRolePermissions}};
+             &JsonQueryFactory::serializeGetRolePermissions},
+            {typeid(GetEngineReceipts),
+             &JsonQueryFactory::serializeGetEngineReceipts}};
       }
 
       optional_ptr<Query> JsonQueryFactory::deserialize(
@@ -147,6 +152,13 @@ namespace iroha {
         auto des = makeFieldDeserializer(obj_query);
         return make_optional_ptr<GetRolePermissions>()
             | des.String(&GetRolePermissions::role_id, "role_id") | toQuery;
+      }
+
+      optional_ptr<Query> JsonQueryFactory::deserializeGetEngineReceipts(
+          const rapidjson::Value &obj_query) {
+        auto des = makeFieldDeserializer(obj_query);
+        return make_optional_ptr<GetEngineReceipts>()
+            | des.String(&GetEngineReceipts::tx_hash, "tx_hash") | toQuery;
       }
 
       // --- Serialization:
@@ -268,6 +280,15 @@ namespace iroha {
           rapidjson::Document &json_doc, std::shared_ptr<const Query> query) {
         auto &allocator = json_doc.GetAllocator();
         json_doc.AddMember("query_type", "GetRoles", allocator);
+      }
+
+      void JsonQueryFactory::serializeGetEngineReceipts(
+          rapidjson::Document &json_doc, std::shared_ptr<const Query> query) {
+        auto &allocator = json_doc.GetAllocator();
+        json_doc.AddMember("query_type", "GetEngineReceipts", allocator);
+        auto casted_query =
+            std::static_pointer_cast<const GetEngineReceipts>(query);
+        json_doc.AddMember("tx_hash", casted_query->tx_hash, allocator);
       }
 
     }  // namespace converters
