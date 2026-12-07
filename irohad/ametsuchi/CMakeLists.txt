@@ -128,6 +128,7 @@ add_library(ametsuchi
     impl/wsv_restorer_impl.cpp
     impl/postgres_specific_query_executor.cpp
     impl/tx_presence_cache_impl.cpp
+    impl/network_parameters.cpp
     )
 
 add_library(im_memory_block_storage

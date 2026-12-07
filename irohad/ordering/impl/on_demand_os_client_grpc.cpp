@@ -144,14 +144,16 @@ OnDemandOsClientGrpc::OnDemandOsClientGrpc(
     std::chrono::milliseconds proposal_request_timeout,
     logger::LoggerPtr log,
     std::shared_ptr<ExecutorKeeper> os_execution_keepers,
-    std::string peer_name)
+    std::string peer_name,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params)
     : log_(std::move(log)),
       stub_(std::move(stub)),
       proposal_factory_(std::move(proposal_factory)),
       time_provider_(std::move(time_provider)),
       proposal_request_timeout_(proposal_request_timeout),
       os_execution_keepers_(std::move(os_execution_keepers)),
-      peer_name_(std::move(peer_name)) {
+      peer_name_(std::move(peer_name)),
+      live_params_(std::move(live_params)) {
   assert(os_execution_keepers_);
 }
 
@@ -190,6 +192,13 @@ void OnDemandOsClientGrpc::onBatches(CollectionType batches) {
 }
 
 std::chrono::milliseconds OnDemandOsClientGrpc::getRequestDelay() const {
+  // The stored timeout equals 2 * proposal_creation_timeout
+  // (IrohadConfig::getProposalDelay); keep the same relation for the
+  // on-chain override.
+  if (live_params_)
+    if (auto timeout = live_params_->get().proposal_creation_timeout_ms;
+        timeout)
+      return std::chrono::milliseconds(*timeout * 2u);
   return proposal_request_timeout_;
 }
 
@@ -208,7 +217,7 @@ void OnDemandOsClientGrpc::onRequestProposal(consensus::Round round,
       [round,
        ref_proposal{std::move(ref_proposal)},
        time_provider(time_provider_),
-       proposal_request_timeout(proposal_request_timeout_),
+       proposal_request_timeout(getRequestDelay()),
        context(std::move(context)),
        stub(utils::make_weak(stub_)),
        log(utils::make_weak(log_)),
@@ -266,13 +275,15 @@ OnDemandOsClientGrpcFactory::OnDemandOsClientGrpcFactory(
     OnDemandOsClientGrpc::TimeoutType proposal_request_timeout,
     logger::LoggerPtr client_log,
     std::unique_ptr<ClientFactory> client_factory,
-    std::shared_ptr<ExecutorKeeper> os_execution_keepers)
+    std::shared_ptr<ExecutorKeeper> os_execution_keepers,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params)
     : proposal_factory_(std::move(proposal_factory)),
       time_provider_(time_provider),
       proposal_request_timeout_(proposal_request_timeout),
       client_log_(std::move(client_log)),
       client_factory_(std::move(client_factory)),
-      os_execution_keepers_(std::move(os_execution_keepers)) {
+      os_execution_keepers_(std::move(os_execution_keepers)),
+      live_params_(std::move(live_params)) {
   assert(os_execution_keepers_);
 }
 
@@ -288,10 +299,15 @@ OnDemandOsClientGrpcFactory::create(const shared_model::interface::Peer &to) {
                                                   proposal_request_timeout_,
                                                   client_log_,
                                                   os_execution_keepers_,
-                                                  to.pubkey());
+                                                  to.pubkey(),
+                                                  live_params_);
   };
 }
 
 std::chrono::milliseconds OnDemandOsClientGrpcFactory::getRequestDelay() const {
+  if (live_params_)
+    if (auto timeout = live_params_->get().proposal_creation_timeout_ms;
+        timeout)
+      return std::chrono::milliseconds(*timeout * 2u);
   return proposal_request_timeout_;
 }

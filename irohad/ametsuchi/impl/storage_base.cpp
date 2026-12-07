@@ -196,11 +196,23 @@ namespace iroha::ametsuchi {
           return expected::makeError(
               std::string{"Failed to get ledger peers! Will retry."});
 
+      auto network_parameters = NetworkParameters{};
+      if (auto maybe_details = wsv_query.getAccountDetails(
+              std::string{kNetworkConfigAccountId}))
+        network_parameters = parseNetworkParameters(*maybe_details);
+      else
+        log()->warn(
+            "Failed to read network parameters from {} account details; "
+            "using node-local defaults",
+            kNetworkConfigAccountId);
+
       ledgerState(
-          std::make_shared<const LedgerState>(std::move(*(opt_ledger_peers[0])),
-                                              std::move(*(opt_ledger_peers[1])),
-                                              block->height(),
-                                              block->hash()));
+          std::make_shared<const LedgerState>(
+              std::move(*(opt_ledger_peers[0])),
+              std::move(*(opt_ledger_peers[1])),
+              block->height(),
+              block->hash(),
+              std::move(network_parameters)));
       return expected::makeValue(ledgerState().value());
     } catch (const std::exception &e) {
       std::string msg(std::format("failed to apply prepared block {}: {}",

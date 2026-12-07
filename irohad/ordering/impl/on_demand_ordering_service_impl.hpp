@@ -51,7 +51,9 @@ namespace iroha {
           size_t number_of_proposals = 3,
           std::chrono::minutes mst_expiration_time =
               std::chrono::minutes(24 * 60),
-          bool mst_enabled = true);
+          bool mst_enabled = true,
+          std::shared_ptr<iroha::LiveNetworkParameters> live_params =
+              nullptr);
 
       ~OnDemandOrderingServiceImpl() override;
 
@@ -125,6 +127,18 @@ namespace iroha {
       bool hasProposal(consensus::Round round) const override;
 
       /**
+       * Effective transaction limit per proposal: on-chain
+       * `network.max_proposal_size` override or the ctor default.
+       */
+      size_t transactionLimit() const;
+
+      /**
+       * Effective max proposals per pack: on-chain
+       * `network.max_proposal_pack` override or the ctor default.
+       */
+      uint32_t proposalPackLimit() const;
+
+      /**
        * Max number of transaction in one proposal
        */
       size_t transaction_limit_;
@@ -158,6 +172,13 @@ namespace iroha {
        * Processed transactions cache used for replay prevention
        */
       std::shared_ptr<ametsuchi::TxPresenceCache> tx_cache_;
+
+      /**
+       * Optional holder with on-chain network parameters; supplies
+       * runtime overrides for transaction_limit_, max_proposal_pack_
+       * and the batches cache MST expiration.
+       */
+      std::shared_ptr<iroha::LiveNetworkParameters> live_params_;
 
       /**
        * Logger instance

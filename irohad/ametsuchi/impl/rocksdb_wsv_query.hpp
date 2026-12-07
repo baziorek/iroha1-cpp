@@ -38,6 +38,10 @@ namespace iroha {
       iroha::expected::Result<size_t, std::string> countDomains() override;
       iroha::expected::Result<size_t, std::string> countTransactions() override;
 
+      boost::optional<std::map<std::string, std::string>> getAccountDetails(
+          const shared_model::interface::types::AccountIdType &account_id)
+          override;
+
      private:
       std::shared_ptr<RocksDBContext> db_context_;
       logger::LoggerPtr log_;

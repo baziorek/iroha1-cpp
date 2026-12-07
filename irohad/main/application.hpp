@@ -8,6 +8,7 @@
 
 #include <optional>
 
+#include "ametsuchi/network_parameters.hpp"
 #include "consensus/consensus_block_cache.hpp"
 #include "consensus/gate_object.hpp"
 #include "cryptography/crypto_provider/abstract_crypto_model_signer.hpp"
@@ -275,6 +276,14 @@ class Irohad {
   std::unique_ptr<iroha::ametsuchi::RocksDbOptions> rdb_opt_;
   std::shared_ptr<iroha::ametsuchi::Storage> storage;
 
+  /**
+   * Propagates on-chain network parameters from a fresh LedgerState to
+   * the live-parameters holder and to mutable validator configs
+   * (max_proposal_size -> ValidatorsConfig::max_batch_size).
+   */
+  void applyNetworkParameters(
+      std::shared_ptr<const iroha::LedgerState> const &ledger_state);
+
  protected:
   std::shared_ptr<iroha::Subscription> subscription_engine_;
 
@@ -350,6 +359,10 @@ class Irohad {
 
   // ordering gate
   std::shared_ptr<iroha::network::OrderingGate> ordering_gate;
+
+  // on-chain network parameters (config@test account details), updated
+  // on every applied LedgerState; consumed by ordering/consensus/torii
+  std::shared_ptr<iroha::LiveNetworkParameters> live_network_parameters_;
 
   // simulator
   std::shared_ptr<iroha::simulator::Simulator> simulator;

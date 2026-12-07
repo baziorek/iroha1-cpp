@@ -26,13 +26,15 @@ OnDemandOsServerGrpc::OnDemandOsServerGrpc(
     std::shared_ptr<shared_model::interface::TransactionBatchFactory>
         transaction_batch_factory,
     logger::LoggerPtr log,
-    std::chrono::milliseconds delay)
+    std::chrono::milliseconds delay,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params)
     : ordering_service_(ordering_service),
       transaction_factory_(std::move(transaction_factory)),
       batch_parser_(std::move(batch_parser)),
       batch_factory_(std::move(transaction_batch_factory)),
       log_(std::move(log)),
-      delay_(delay) {}
+      delay_(delay),
+      live_params_(std::move(live_params)) {}
 
 grpc::Status OnDemandOsServerGrpc::SendBatches(
     ::grpc::ServerContext *context,
@@ -76,7 +78,13 @@ grpc::Status OnDemandOsServerGrpc::RequestProposal(
   consensus::Round round{request->round().block_round(),
                          request->round().reject_round()};
   log_->info("Received RequestProposal for {} from {}", round, context->peer());
-  auto maybe_proposal = ordering_service_->waitForLocalProposal(round, delay_);
+  auto delay = delay_;
+  if (live_params_)
+    if (auto timeout = live_params_->get().proposal_creation_timeout_ms;
+        timeout)
+      delay = std::chrono::milliseconds(*timeout);
+
+  auto maybe_proposal = ordering_service_->waitForLocalProposal(round, delay);
   if (maybe_proposal.has_value()) {
     for (auto const &src_proposal : maybe_proposal.value()) {
       auto const &[sptr_proposal, bf_local] = src_proposal;

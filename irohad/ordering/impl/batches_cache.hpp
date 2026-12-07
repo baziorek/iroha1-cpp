@@ -6,6 +6,7 @@
 #ifndef IROHA_BATCHES_CACHE_HPP
 #define IROHA_BATCHES_CACHE_HPP
 
+#include "ametsuchi/network_parameters.hpp"
 #include "ordering/on_demand_ordering_service.hpp"
 
 #include <map>
@@ -156,6 +157,9 @@ namespace iroha::ordering {
 
     std::shared_ptr<utils::ReadWriteObject<MSTState, std::mutex>> mst_state_;
     bool const mst_enabled_;
+    /// Optional holder with on-chain network parameters; when present,
+    /// `network.mst_expiration_time` overrides `expiration_range`.
+    std::weak_ptr<iroha::LiveNetworkParameters> live_params_;
 
     /**
      * MST functions
@@ -173,7 +177,9 @@ namespace iroha::ordering {
     BatchesCache &operator=(BatchesCache const &) = delete;
     BatchesCache(std::chrono::minutes const &expiration_range =
                      std::chrono::minutes(24 * 60),
-                 bool mst_enabled = true);
+                 bool mst_enabled = true,
+                 std::shared_ptr<iroha::LiveNetworkParameters> live_params =
+                     nullptr);
 
     uint64_t insert(
         std::shared_ptr<shared_model::interface::TransactionBatch> const

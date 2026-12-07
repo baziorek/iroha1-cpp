@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "cryptography/hash.hpp"
+#include "ametsuchi/network_parameters.hpp"
 #include "interfaces/common_objects/types.hpp"
 #include "logger/logger_fwd.hpp"
 #include "logger/logger_manager_fwd.hpp"
@@ -82,7 +83,8 @@ namespace iroha::ordering {
         std::shared_ptr<TransportFactoryType> proposal_transport_factory,
         std::chrono::milliseconds delay,
         const logger::LoggerManagerTreePtr &ordering_log_manager,
-        std::shared_ptr<iroha::network::GenericClientFactory> client_factory);
+        std::shared_ptr<iroha::network::GenericClientFactory> client_factory,
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params);
 
     /**
      * Creates on-demand ordering gate. \see initOrderingGate for parameters
@@ -111,7 +113,8 @@ namespace iroha::ordering {
         const logger::LoggerManagerTreePtr &ordering_log_manager,
         std::chrono::minutes mst_expiration_time =
             std::chrono::minutes(24 * 60),
-        bool mst_enabled = true);
+        bool mst_enabled = true,
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params = nullptr);
 
    public:
     /// Constructor.
@@ -156,7 +159,8 @@ namespace iroha::ordering {
         bool syncing_mode,
         std::chrono::minutes mst_expiration_time =
             std::chrono::minutes(24 * 60),
-        bool mst_enabled = true);
+        bool mst_enabled = true,
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params = nullptr);
 
     iroha::ordering::RoundSwitch processSynchronizationEvent(
         synchronizer::SynchronizationEvent event);

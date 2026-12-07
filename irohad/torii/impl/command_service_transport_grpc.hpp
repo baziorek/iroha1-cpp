@@ -6,6 +6,7 @@
 #ifndef TORII_COMMAND_SERVICE_TRANSPORT_GRPC_HPP
 #define TORII_COMMAND_SERVICE_TRANSPORT_GRPC_HPP
 
+#include "ametsuchi/network_parameters.hpp"
 #include "torii/command_service.hpp"
 
 #include "endpoint.grpc.pb.h"
@@ -58,7 +59,8 @@ namespace iroha::torii {
         std::shared_ptr<shared_model::interface::TransactionBatchFactory>
             transaction_batch_factory,
         int maximum_rounds_without_update,
-        logger::LoggerPtr log);
+        logger::LoggerPtr log,
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params = nullptr);
 
     /**
      * Torii call via grpc
@@ -121,6 +123,11 @@ namespace iroha::torii {
     logger::LoggerPtr log_;
 
     const int maximum_rounds_without_update_;
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params_;
+
+    /// Effective stale-stream round limit: on-chain
+    /// `network.stale_stream_max_rounds` override or the ctor default.
+    int maxRoundsWithoutUpdate() const;
   };
 }  // namespace iroha::torii
 

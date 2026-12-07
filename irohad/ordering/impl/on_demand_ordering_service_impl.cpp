@@ -72,13 +72,15 @@ OnDemandOrderingServiceImpl::OnDemandOrderingServiceImpl(
     logger::LoggerPtr log,
     size_t number_of_proposals,
     std::chrono::minutes mst_expiration_time,
-    bool mst_enabled)
+    bool mst_enabled,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params)
     : transaction_limit_(transaction_limit),
       number_of_proposals_(number_of_proposals),
       max_proposal_pack_(max_proposal_pack),
-      batches_cache_(mst_expiration_time, mst_enabled),
+      batches_cache_(mst_expiration_time, mst_enabled, live_params),
       proposal_factory_(std::move(proposal_factory)),
       tx_cache_(std::move(tx_cache)),
+      live_params_(std::move(live_params)),
       log_(std::move(log)) {
 #if USE_BLOOM_FILTER
   remote_proposal_observer_ =
@@ -166,10 +168,24 @@ void OnDemandOrderingServiceImpl::onBatches(CollectionType batches) {
 }
 
 // ---------------------------------| Private |---------------------------------
+size_t OnDemandOrderingServiceImpl::transactionLimit() const {
+  if (live_params_)
+    if (auto size = live_params_->get().max_proposal_size; size)
+      return *size;
+  return transaction_limit_;
+}
+
+uint32_t OnDemandOrderingServiceImpl::proposalPackLimit() const {
+  if (live_params_)
+    if (auto pack = live_params_->get().max_proposal_pack; pack)
+      return *pack;
+  return max_proposal_pack_;
+}
+
 bool OnDemandOrderingServiceImpl::insertBatchToCache(
     std::shared_ptr<shared_model::interface::TransactionBatch> const &batch) {
   auto const available_txs_count = batches_cache_.insert(batch);
-  if (available_txs_count >= transaction_limit_)
+  if (available_txs_count >= transactionLimit())
     getSubscription()->notify(EventTypes::kOnTxsEnoughForProposal,
                               std::shared_ptr(batch));
 
@@ -190,7 +206,7 @@ uint32_t OnDemandOrderingServiceImpl::availableTxsCountBatchesCache() {
 }
 
 bool OnDemandOrderingServiceImpl::hasEnoughBatchesInCache() const {
-  return batches_cache_.availableTxsCount() >= transaction_limit_;
+  return batches_cache_.availableTxsCount() >= transactionLimit();
 }
 
 void OnDemandOrderingServiceImpl::forCachedBatches(
@@ -257,7 +273,7 @@ OnDemandOrderingServiceImpl::onRequestProposal(consensus::Round round) {
         (round.block_round == current_round_.block_round
              ? (round.reject_round - current_round_.reject_round)
              : (round.block_round - current_round_.block_round))
-        <= max_proposal_pack_ + 2ull;
+        <= proposalPackLimit() + 2ull;
 
     if (is_current_round_or_next_pack) {
       result = packNextProposals(round);
@@ -297,12 +313,13 @@ OnDemandOrderingServiceImpl::tryCreateProposal(
 iroha::ordering::PackedProposalData
 OnDemandOrderingServiceImpl::packNextProposals(const consensus::Round &round) {
   auto const available_txs_count = availableTxsCountBatchesCache();
-  auto const full_proposals_count = available_txs_count / transaction_limit_;
+  auto const tx_limit = transactionLimit();
+  auto const full_proposals_count = available_txs_count / tx_limit;
   auto const number_of_proposals = std::min(
       (uint32_t)((available_txs_count
-                  + (full_proposals_count > 0 ? 0 : transaction_limit_ - 1))
-                 / transaction_limit_),
-      max_proposal_pack_);
+                  + (full_proposals_count > 0 ? 0 : tx_limit - 1))
+                 / tx_limit),
+      proposalPackLimit());
 
   PackedProposalContainer outcome;
   std::vector<std::shared_ptr<shared_model::interface::Transaction>> txs;
@@ -311,7 +328,7 @@ OnDemandOrderingServiceImpl::packNextProposals(const consensus::Round &round) {
   for (uint32_t ix = 0; ix < number_of_proposals; ++ix) {
     assert(!isEmptyBatchesCache());
     batches_cache_.getTransactions(
-        transaction_limit_, txs, bf, [&](auto const &batch) {
+        tx_limit, txs, bf, [&](auto const &batch) {
           assert(batch);
           return batchAlreadyProcessed(*batch);
         });
