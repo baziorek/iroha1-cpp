@@ -48,9 +48,9 @@ namespace iroha_cli {
     /// Print one oneof member (command or query) with its fields.
     void printOneofMember(logger::LoggerPtr log,
                           const google::protobuf::FieldDescriptor *field) {
-      log->info("  {}", std::string(field->name()));
+      log->info("  --{}", std::string(field->json_name()));
       if (field->json_name() != field->name()) {
-        log->info("      protobuf JSON name: {}", std::string(field->json_name()));
+        log->info("      (alias: --{})", std::string(field->name()));
       }
       const auto *message = field->message_type();
       if (message == nullptr) {
@@ -62,9 +62,10 @@ namespace iroha_cli {
         if (sub->is_repeated()) {
           type = "repeated " + type;
         }
-        log->info("      {} : {}", std::string(sub->name()), type);
+        log->info("      --{}{} : {}", std::string(sub->name()),
+                  sub->is_repeated() ? " (repeatable)" : "", type);
         if (sub->json_name() != sub->name()) {
-          log->info("          protobuf JSON name: {}", std::string(sub->json_name()));
+          log->info("          alias: --{}", std::string(sub->json_name()));
         }
       }
     }
@@ -259,10 +260,32 @@ namespace iroha_cli {
     return iroha::expected::makeValue(std::move(query));
   }
 
+  iroha::expected::Result<iroha::protocol::Query, std::string>
+  queryFromPayload(iroha::protocol::Query_Payload payload,
+                   const std::string &creator_account_id) {
+    if (payload.query_case() ==
+        iroha::protocol::Query_Payload::QUERY_NOT_SET) {
+      return iroha::expected::makeError(
+          "query does not contain any known query type");
+    }
+    iroha::protocol::Query query;
+    query.mutable_payload()->CopyFrom(std::move(payload));
+    ensureProtoQueryMeta(query, creator_account_id);
+    return iroha::expected::makeValue(std::move(query));
+  }
+
   void printCommandHelp(logger::LoggerPtr log) {
-    log->info("Transaction commands accepted by -commands.");
+    log->info("Transaction commands accepted by -commands or as flags.");
     log->info("");
-    log->info("Pass a JSON array; each element may use either format:");
+    log->info("Flag form: --<command> --<field_name>=<value> ...");
+    log->info("  e.g. --transferAsset --src_account_id=admin@test"
+              " --dest_account_id=user@test --asset_id=coin#test"
+              " --amount=100");
+    log->info("Global flags (--account_name, --key_path, ...) must come"
+              " before command flags.");
+    log->info("");
+    log->info("JSON form: pass a JSON array; each element may use either"
+              " format:");
     log->info("  - protobuf JSON mapping (field names below)");
     log->info("  - interactive save format ({{\"command_type\": ...}})");
     log->info("");
@@ -281,9 +304,14 @@ namespace iroha_cli {
   }
 
   void printQueryHelp(logger::LoggerPtr log) {
-    log->info("Queries accepted by -query.");
+    log->info("Queries accepted by -query or as flags.");
     log->info("");
-    log->info("The JSON object may use either format:");
+    log->info("Flag form: --<query> --<field_name>=<value> ...");
+    log->info("  e.g. --getAccount --account_id=admin@test");
+    log->info("Global flags (--account_name, --key_path, ...) must come"
+              " before query flags.");
+    log->info("");
+    log->info("JSON form: the JSON object may use either format:");
     log->info("  - protobuf JSON mapping of Query::Payload (fields below)");
     log->info("  - interactive save format ({{\"query_type\": ...}})");
     log->info("");

@@ -42,6 +42,16 @@ namespace iroha_cli {
       logger::LoggerPtr log);
 
   /**
+   * Wrap an already-parsed Query::Payload into an unsigned
+   * protocol::Query, filling missing meta fields from
+   * `creator_account_id` and the current time. The signature is
+   * cleared so the caller can sign the query.
+   */
+  iroha::expected::Result<iroha::protocol::Query, std::string>
+  queryFromPayload(iroha::protocol::Query_Payload payload,
+                   const std::string &creator_account_id);
+
+  /**
    * Print help for transaction commands and queries generated from
    * the protobuf schema descriptors (single source of truth for the
    * accepted field names).
