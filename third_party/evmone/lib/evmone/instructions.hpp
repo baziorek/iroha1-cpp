@@ -433,7 +433,7 @@ inline evmc_status_code calldatacopy(StackTop stack, ExecutionState& state) noex
     if (copy_size > 0)
         std::memcpy(&state.memory[dst], &state.msg->input_data[src], copy_size);
 
-    if (s - copy_size > 0)
+    if (copy_size < s)
         std::memset(&state.memory[dst + copy_size], 0, s - copy_size);
 
     return EVMC_SUCCESS;
@@ -469,7 +469,7 @@ inline evmc_status_code codecopy(StackTop stack, ExecutionState& state) noexcept
     if (copy_size > 0)
         std::memcpy(&state.memory[dst], &state.original_code[src], copy_size);
 
-    if (s - copy_size > 0)
+    if (copy_size < s)
         std::memset(&state.memory[dst + copy_size], 0, s - copy_size);
 
     return EVMC_SUCCESS;
