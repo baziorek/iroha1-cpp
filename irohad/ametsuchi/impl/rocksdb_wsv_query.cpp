@@ -5,6 +5,8 @@
 
 #include "ametsuchi/impl/rocksdb_wsv_query.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include "ametsuchi/impl/executor_common.hpp"
 #include "ametsuchi/ledger_state.hpp"
 #include "backend/plain/peer.hpp"
@@ -232,6 +234,37 @@ namespace iroha::ametsuchi {
         forDomainsTotalCount<kDbOperation::kGet, kDbEntry::kCanExist>(common));
 
     return opt_count ? *opt_count : 0ull;
+  }
+
+  boost::optional<std::map<std::string, std::string>>
+  RocksDBWsvQuery::getAccountDetails(const AccountIdType &account_id) {
+    auto const names = staticSplitId<2ull>(account_id);
+    auto const &account_name = names.at(0);
+    auto const &domain_id = names.at(1);
+
+    RocksDbCommon common(db_context_);
+    uint64_t total = 0;
+    auto const result =
+        aggregateAccountDetails(common, account_name, domain_id, total);
+    if (expected::hasError(result)) {
+      log_->error("Get account details for {} failed: {}", account_id,
+                  result.assumeError().description);
+      return boost::none;
+    }
+
+    // aggregateAccountDetails produces {"writer": {"key": "value", ...}}
+    std::map<std::string, std::string> details;
+    try {
+      auto const json = nlohmann::json::parse(result.assumeValue());
+      for (auto const &writer : json.items())
+        for (auto const &detail : writer.value().items())
+          details[detail.key()] = detail.value().get<std::string>();
+    } catch (const std::exception &e) {
+      log_->error("Get account details for {}: failed to parse result: {}",
+                  account_id, e.what());
+      return boost::none;
+    }
+    return details;
   }
 
   iroha::expected::Result<size_t, std::string>

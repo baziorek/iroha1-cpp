@@ -6,6 +6,7 @@
 #ifndef IROHA_ON_DEMAND_OS_TRANSPORT_CLIENT_GRPC_HPP
 #define IROHA_ON_DEMAND_OS_TRANSPORT_CLIENT_GRPC_HPP
 
+#include "ametsuchi/network_parameters.hpp"
 #include "ordering/on_demand_os_transport.hpp"
 
 #include "common/result.hpp"
@@ -50,7 +51,9 @@ namespace iroha {
             std::chrono::milliseconds proposal_request_timeout,
             logger::LoggerPtr log,
             std::shared_ptr<ExecutorKeeper> os_execution_keepers,
-            std::string peer_name);
+            std::string peer_name,
+            std::shared_ptr<iroha::LiveNetworkParameters> live_params =
+                nullptr);
 
         ~OnDemandOsClientGrpc() override;
 
@@ -71,6 +74,7 @@ namespace iroha {
         std::weak_ptr<grpc::ClientContext> context_;
         std::shared_ptr<ExecutorKeeper> os_execution_keepers_;
         std::string peer_name_;
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params_;
       };
 
       class OnDemandOsClientGrpcFactory : public OdOsNotificationFactory {
@@ -85,7 +89,9 @@ namespace iroha {
             OnDemandOsClientGrpc::TimeoutType proposal_request_timeout,
             logger::LoggerPtr client_log,
             std::unique_ptr<ClientFactory> client_factory,
-            std::shared_ptr<ExecutorKeeper> os_execution_keepers);
+            std::shared_ptr<ExecutorKeeper> os_execution_keepers,
+            std::shared_ptr<iroha::LiveNetworkParameters> live_params =
+                nullptr);
 
         iroha::expected::Result<std::unique_ptr<OdOsNotification>, std::string>
         create(const shared_model::interface::Peer &to) override;
@@ -99,6 +105,7 @@ namespace iroha {
         logger::LoggerPtr client_log_;
         std::unique_ptr<ClientFactory> client_factory_;
         std::shared_ptr<ExecutorKeeper> os_execution_keepers_;
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params_;
       };
 
     }  // namespace transport

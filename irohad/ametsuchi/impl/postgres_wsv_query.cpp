@@ -141,6 +141,36 @@ namespace iroha {
       };
     }
 
+    boost::optional<std::map<std::string, std::string>>
+    PostgresWsvQuery::getAccountDetails(const AccountIdType &account_id) {
+      using T = boost::tuple<std::string, std::string, std::string>;
+      std::string target_account_id{account_id};
+      auto result = execute<T>([&] {
+        return (sql_.prepare << R"(
+            SELECT data_by_writer.key AS writer,
+                   plain_data.key AS key,
+                   plain_data.value #>> '{}' AS value
+            FROM account a,
+                 jsonb_each(a.data) AS data_by_writer,
+                 jsonb_each(data_by_writer.value) AS plain_data
+            WHERE a.account_id = :account_id
+            ORDER BY data_by_writer.key, plain_data.key)",
+                soci::use(target_account_id, "account_id"));
+      });
+
+      if (!result)
+        return boost::none;
+
+      // Later writers (sorted order) override earlier ones.
+      std::map<std::string, std::string> details;
+      for (auto const &row : *result) {
+        std::string writer, key, value;
+        boost::tie(writer, key, value) = row;
+        details[std::move(key)] = std::move(value);
+      }
+      return details;
+    }
+
     iroha::expected::Result<iroha::TopBlockInfo, std::string>
     PostgresWsvQuery::getTopBlockInfo() const {
       try {

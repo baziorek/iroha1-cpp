@@ -170,6 +170,56 @@ Here is the configuration we used:
   "stale_stream_max_rounds": 100000
 
 
+Runtime (on-chain) overrides
+============================
+
+The parameters listed above are *defaults*: every node reads them from
+``iroha.conf`` at startup. A subset of them can additionally be overridden
+**on-chain**, so the whole network adopts a new value from the next
+committed block — without restarting or editing configs on every peer.
+
+Overrides are stored as regular account details on the reserved account
+``config@test``, using ``network_*`` keys:
+
+.. code-block:: javascript
+
+  "vote_delay"                     -> "network_vote_delay"                    (ms)
+  "proposal_creation_timeout"      -> "network_proposal_creation_timeout"     (ms)
+  "max_rounds_delay" (deprecated)  -> "network_max_round_delay_ms"            (ms, alias)
+  "max_proposal_size"              -> "network_max_proposal_size"
+  "max_proposal_pack"              -> "network_max_proposal_pack"
+  "stale_stream_max_rounds"        -> "network_stale_stream_max_rounds"
+  "mst_expiration_time"            -> "network_mst_expiration_time"           (minutes)
+
+Set a value with the ordinary ``SetAccountDetail`` command — e.g. via
+``iroha-cli`` interactive mode (``tx`` → ``set_acc_kv``) or a JSON
+transaction. The transaction must be signed by a signatory of
+``config@test`` (see the note below). Example detail:
+
+.. code-block:: javascript
+
+  { "account_id": "config@test",
+    "key":         "network_vote_delay",
+    "value":       "2000" }
+
+The change is committed like any other transaction, so **all nodes apply
+it at the same block height** — there is no per-node divergence. Values
+are validated (non-empty unsigned integers within generous sanity
+bounds); invalid values are ignored and the ``iroha.conf`` default
+applies. Removing a detail restores the configured default.
+
+.. note::
+
+  Writing to ``config@test`` requires permission on that account —
+  typically a dedicated ``network_admin`` role granted to the operator
+  account via ``grantPermission``/``appendRole``. Only signatories of
+  ``config@test`` (or accounts with the role) can change network
+  parameters.
+
+``max_past_created_hours``, ``mst_enable`` and ``syncing_mode`` remain
+local-only parameters: they affect transaction admission or startup
+synchronization and cannot be changed at runtime.
+
 Environment variables
 =====================
 

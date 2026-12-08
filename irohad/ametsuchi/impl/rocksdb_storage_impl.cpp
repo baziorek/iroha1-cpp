@@ -177,12 +177,25 @@ namespace iroha::ametsuchi {
       auto maybe_ledger_sync_peers = wsv_query.getPeers(true);
 
       if (expected::hasValue(maybe_top_block_info) && maybe_ledger_peers
-          && maybe_ledger_sync_peers)
+          && maybe_ledger_sync_peers) {
+        auto network_parameters = iroha::NetworkParameters{};
+        if (auto maybe_details = wsv_query.getAccountDetails(
+                std::string{iroha::kNetworkConfigAccountId}))
+          network_parameters =
+              iroha::parseNetworkParameters(*maybe_details);
+        else
+          log_manager->getLogger()->warn(
+              "Failed to read network parameters from {} account details; "
+              "using node-local defaults",
+              iroha::kNetworkConfigAccountId);
+
         ledger_state = std::make_shared<const iroha::LedgerState>(
             std::move(*maybe_ledger_peers),
             std::move(*maybe_ledger_sync_peers),
             maybe_top_block_info.assumeValue().height,
-            maybe_top_block_info.assumeValue().top_hash);
+            maybe_top_block_info.assumeValue().top_hash,
+            std::move(network_parameters));
+      }
     }
 
     return expected::makeValue(std::shared_ptr<RocksDbStorageImpl>(

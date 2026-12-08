@@ -6,6 +6,7 @@
 #ifndef IROHA_ON_DEMAND_OS_TRANSPORT_SERVER_GRPC_HPP
 #define IROHA_ON_DEMAND_OS_TRANSPORT_SERVER_GRPC_HPP
 
+#include "ametsuchi/network_parameters.hpp"
 #include "ordering/on_demand_os_transport.hpp"
 
 #include "interfaces/iroha_internal/abstract_transport_factory.hpp"
@@ -37,7 +38,9 @@ namespace iroha {
             std::shared_ptr<shared_model::interface::TransactionBatchFactory>
                 transaction_batch_factory,
             logger::LoggerPtr log,
-            std::chrono::milliseconds delay);
+            std::chrono::milliseconds delay,
+            std::shared_ptr<iroha::LiveNetworkParameters> live_params =
+                nullptr);
 
         grpc::Status SendBatches(::grpc::ServerContext *context,
                                  const proto::BatchesRequest *request,
@@ -59,6 +62,7 @@ namespace iroha {
 
         logger::LoggerPtr log_;
         std::chrono::milliseconds delay_;
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params_;
       };
 
     }  // namespace transport

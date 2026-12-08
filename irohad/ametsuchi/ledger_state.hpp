@@ -6,6 +6,7 @@
 #ifndef IROHA_LEDGER_STATE_HPP
 #define IROHA_LEDGER_STATE_HPP
 
+#include "ametsuchi/network_parameters.hpp"
 #include "cryptography/hash.hpp"
 #include "interfaces/common_objects/peer.hpp"
 #include "interfaces/common_objects/types.hpp"
@@ -26,14 +27,19 @@ namespace iroha {
     shared_model::interface::types::PeerList ledger_peers;
     shared_model::interface::types::PeerList ledger_syncing_peers;
     TopBlockInfo top_block_info;
+    /// On-chain network parameter overrides read from the config account
+    /// details. Absent fields fall back to node-local iroha.conf values.
+    NetworkParameters network_parameters;
 
     LedgerState(shared_model::interface::types::PeerList peers,
                 shared_model::interface::types::PeerList syncing_peers,
                 shared_model::interface::types::HeightType height,
-                shared_model::crypto::Hash top_hash)
+                shared_model::crypto::Hash top_hash,
+                NetworkParameters network_parameters = {})
         : ledger_peers(std::move(peers)),
           ledger_syncing_peers(std::move(syncing_peers)),
-          top_block_info(height, std::move(top_hash)) {}
+          top_block_info(height, std::move(top_hash)),
+          network_parameters(std::move(network_parameters)) {}
   };
 }  // namespace iroha
 

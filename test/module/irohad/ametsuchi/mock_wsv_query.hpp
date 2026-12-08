@@ -50,6 +50,11 @@ namespace iroha {
           getTopBlockInfo,
           iroha::expected::Result<iroha::TopBlockInfo, std::string>());
 
+      MOCK_METHOD1(getAccountDetails,
+                   boost::optional<std::map<std::string, std::string>>(
+                       const shared_model::interface::types::AccountIdType
+                           &account_id));
+
       MOCK_METHOD1(countPeers,
                    iroha::expected::Result<size_t, std::string>(bool));
       MOCK_METHOD0(countDomains,

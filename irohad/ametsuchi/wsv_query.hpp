@@ -7,6 +7,8 @@
 #define IROHA_WSV_QUERY_HPP
 
 #include <boost/optional.hpp>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "common/result.hpp"
@@ -81,6 +83,20 @@ namespace iroha {
       /// Get top block info from ledger state.
       virtual iroha::expected::Result<iroha::TopBlockInfo, std::string>
       getTopBlockInfo() const = 0;
+
+      /**
+       * Fetch account details of the given account, merged across all
+       * writers (writers are visited in sorted order, later writers
+       * override earlier ones on key collision).
+       * @param account_id account to read details from
+       * @return key -> value map; empty if the account or its details do
+       * not exist; boost::none on storage error
+       */
+      virtual boost::optional<std::map<std::string, std::string>>
+      getAccountDetails(
+          const shared_model::interface::types::AccountIdType &account_id) {
+        return boost::none;
+      }
     };
 
   }  // namespace ametsuchi

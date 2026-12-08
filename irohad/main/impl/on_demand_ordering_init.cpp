@@ -46,7 +46,8 @@ auto createNotificationFactory(
     std::chrono::milliseconds delay,
     const logger::LoggerManagerTreePtr &ordering_log_manager,
     std::shared_ptr<iroha::network::GenericClientFactory> client_factory,
-    std::shared_ptr<iroha::ordering::ExecutorKeeper> os_execution_keepers) {
+    std::shared_ptr<iroha::ordering::ExecutorKeeper> os_execution_keepers,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
   return std::make_shared<
       iroha::ordering::transport::OnDemandOsClientGrpcFactory>(
       std::move(proposal_transport_factory),
@@ -56,20 +57,23 @@ auto createNotificationFactory(
       std::make_unique<iroha::network::ClientFactoryImpl<
           iroha::ordering::transport::OnDemandOsClientGrpcFactory::Service>>(
           std::move(client_factory)),
-      std::move(os_execution_keepers));
+      std::move(os_execution_keepers),
+      std::move(live_params));
 }
 
 auto OnDemandOrderingInit::createConnectionManager(
     std::shared_ptr<TransportFactoryType> proposal_transport_factory,
     std::chrono::milliseconds delay,
     const logger::LoggerManagerTreePtr &ordering_log_manager,
-    std::shared_ptr<iroha::network::GenericClientFactory> client_factory) {
+    std::shared_ptr<iroha::network::GenericClientFactory> client_factory,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
   connection_manager_ = std::make_unique<OnDemandConnectionManager>(
       createNotificationFactory(std::move(proposal_transport_factory),
                                 delay,
                                 ordering_log_manager,
                                 std::move(client_factory),
-                                os_execution_keepers_),
+                                os_execution_keepers_,
+                                std::move(live_params)),
       ordering_log_manager->getChild("ConnectionManager")->getLogger());
   return connection_manager_;
 }
@@ -103,7 +107,8 @@ auto OnDemandOrderingInit::createService(
     std::shared_ptr<iroha::ametsuchi::TxPresenceCache> tx_cache,
     const logger::LoggerManagerTreePtr &ordering_log_manager,
     std::chrono::minutes mst_expiration_time,
-    bool mst_enabled) {
+    bool mst_enabled,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
   ordering_service_ = std::make_shared<OnDemandOrderingServiceImpl>(
       max_number_of_transactions,
       max_proposal_pack,
@@ -112,7 +117,8 @@ auto OnDemandOrderingInit::createService(
       ordering_log_manager->getChild("Service")->getLogger(),
       3,
       mst_expiration_time,
-      mst_enabled);
+      mst_enabled,
+      std::move(live_params));
   return ordering_service_;
 }
 
@@ -136,7 +142,8 @@ OnDemandOrderingInit::initOrderingGate(
     std::chrono::milliseconds proposal_creation_timeout,
     bool syncing_mode,
     std::chrono::minutes mst_expiration_time,
-    bool mst_enabled) {
+    bool mst_enabled,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
   std::shared_ptr<OnDemandOrderingService> ordering_service;
   if (!syncing_mode) {
     ordering_service = createService(max_number_of_transactions,
@@ -145,14 +152,16 @@ OnDemandOrderingInit::initOrderingGate(
                                      tx_cache,
                                      ordering_log_manager,
                                      mst_expiration_time,
-                                     mst_enabled);
+                                     mst_enabled,
+                                     live_params);
     service = std::make_shared<transport::OnDemandOsServerGrpc>(
         ordering_service,
         std::move(transaction_factory),
         std::move(batch_parser),
         std::move(transaction_batch_factory),
         ordering_log_manager->getChild("Server")->getLogger(),
-        proposal_creation_timeout);
+        proposal_creation_timeout,
+        live_params);
   }
 
   ordering_gate_ =
@@ -160,7 +169,8 @@ OnDemandOrderingInit::initOrderingGate(
                  createConnectionManager(std::move(proposal_transport_factory),
                                          delay,
                                          ordering_log_manager,
-                                         std::move(client_factory)),
+                                         std::move(client_factory),
+                                         live_params),
                  std::move(proposal_factory),
                  std::move(tx_cache),
                  max_number_of_transactions,

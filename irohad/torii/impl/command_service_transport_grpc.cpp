@@ -34,7 +34,8 @@ CommandServiceTransportGrpc::CommandServiceTransportGrpc(
     std::shared_ptr<shared_model::interface::TransactionBatchFactory>
         transaction_batch_factory,
     int maximum_rounds_without_update,
-    logger::LoggerPtr log)
+    logger::LoggerPtr log,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params)
     : command_service_(std::move(command_service)),
       status_bus_(std::move(status_bus)),
       status_factory_(std::move(status_factory)),
@@ -42,7 +43,15 @@ CommandServiceTransportGrpc::CommandServiceTransportGrpc(
       batch_parser_(std::move(batch_parser)),
       batch_factory_(std::move(transaction_batch_factory)),
       log_(std::move(log)),
-      maximum_rounds_without_update_(maximum_rounds_without_update) {}
+      maximum_rounds_without_update_(maximum_rounds_without_update),
+      live_params_(std::move(live_params)) {}
+
+int CommandServiceTransportGrpc::maxRoundsWithoutUpdate() const {
+  if (live_params_)
+    if (auto rounds = live_params_->get().stale_stream_max_rounds; rounds)
+      return static_cast<int>(*rounds);
+  return maximum_rounds_without_update_;
+}
 
 grpc::Status CommandServiceTransportGrpc::Torii(
     grpc::ServerContext *context,
@@ -170,7 +179,7 @@ grpc::Status CommandServiceTransportGrpc::StatusStream(
             auto status_is_same = status == last_tx_status;
             if (status_is_same) {
               ++rounds_counter;
-              if (rounds_counter >= maximum_rounds_without_update_) {
+              if (rounds_counter >= maxRoundsWithoutUpdate()) {
                 // we stop the stream when round counter is greater than
                 // allowed.
                 scheduler->dispose();
@@ -204,7 +213,7 @@ grpc::Status CommandServiceTransportGrpc::StatusStream(
             last_compared_status = last_tx_status;
             if (status_is_same) {
               ++rounds_counter;
-              if (rounds_counter >= maximum_rounds_without_update_) {
+              if (rounds_counter >= maxRoundsWithoutUpdate()) {
                 // we stop the stream when round counter is greater than
                 // allowed.
                 scheduler->dispose();

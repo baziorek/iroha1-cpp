@@ -726,6 +726,49 @@ Irohad::RunResult Irohad::initPendingTxsStorageWithCache() {
   return {};
 }
 
+void Irohad::applyNetworkParameters(
+    std::shared_ptr<const iroha::LedgerState> const &ledger_state) {
+  if (not ledger_state or not live_network_parameters_)
+    return;
+
+  live_network_parameters_->update(ledger_state->network_parameters);
+  log_->debug("applyNetworkParameters: vote_delay={} pct={} mps={} mpp={} "
+              "ssmr={} mst={}",
+             ledger_state->network_parameters.vote_delay_ms
+                 ? std::to_string(*ledger_state->network_parameters
+                                      .vote_delay_ms)
+                 : std::string{"-"},
+             ledger_state->network_parameters.proposal_creation_timeout_ms
+                 ? std::to_string(
+                       *ledger_state->network_parameters
+                            .proposal_creation_timeout_ms)
+                 : std::string{"-"},
+             ledger_state->network_parameters.max_proposal_size
+                 ? std::to_string(
+                       *ledger_state->network_parameters.max_proposal_size)
+                 : std::string{"-"},
+             ledger_state->network_parameters.max_proposal_pack
+                 ? std::to_string(
+                       *ledger_state->network_parameters.max_proposal_pack)
+                 : std::string{"-"},
+             ledger_state->network_parameters.stale_stream_max_rounds
+                 ? std::to_string(*ledger_state->network_parameters
+                                      .stale_stream_max_rounds)
+                 : std::string{"-"},
+             ledger_state->network_parameters.mst_expiration_time_min
+                 ? std::to_string(*ledger_state->network_parameters
+                                      .mst_expiration_time_min)
+                 : std::string{"-"});
+
+  // max_proposal_size feeds ValidatorsConfig::max_batch_size, which is
+  // read by batch/proposal/block validators on every validation.
+  if (auto size = ledger_state->network_parameters.max_proposal_size) {
+    validators_config_->max_batch_size.store(*size);
+    block_validators_config_->max_batch_size.store(*size);
+    proposal_validators_config_->max_batch_size.store(*size);
+  }
+}
+
 /**
  * Initializing ordering gate
  */
@@ -738,6 +781,12 @@ Irohad::RunResult Irohad::initOrderingGate() {
 
   auto factory = std::make_unique<shared_model::proto::ProtoProposalFactory<
       shared_model::validation::DefaultProposalValidator>>(validators_config_);
+
+  if (not live_network_parameters_)
+    live_network_parameters_ =
+        std::make_shared<iroha::LiveNetworkParameters>();
+  if (auto initial_ledger_state = storage->getLedgerState())
+    applyNetworkParameters(*initial_ledger_state);
 
   ordering_gate = ordering_init->initOrderingGate(
       config_.max_proposal_size,
@@ -755,7 +804,8 @@ Irohad::RunResult Irohad::initOrderingGate() {
       config_.syncing_mode,
       std::chrono::minutes(config_.mst_expiration_time.value_or(
           kMstExpirationTimeDefault)),
-      config_.mst_support.value_or(true));
+      config_.mst_support.value_or(true),
+      live_network_parameters_);
   log_->info("[Init] => init ordering gate - [{}]",
              logger::boolRepr(bool(ordering_gate)));
   return {};
@@ -824,6 +874,7 @@ Irohad::RunResult Irohad::initConsensusGate() {
   if (not initial_ledger_state) {
     return expected::makeError("Failed to fetch ledger state!");
   }
+  applyNetworkParameters(*initial_ledger_state);
 
   consensus_gate = yac_init->initConsensusGate(
       {initial_ledger_state.value()->top_block_info.height + 1,
@@ -837,7 +888,8 @@ Irohad::RunResult Irohad::initConsensusGate() {
       kConsensusConsistencyModel,
       log_manager_->getChild("Consensus"),
       inter_peer_client_factory_,
-      config_.syncing_mode);
+      config_.syncing_mode,
+      live_network_parameters_);
   log_->info("[Init] => consensus gate");
   return {};
 }
@@ -1000,7 +1052,8 @@ Irohad::RunResult Irohad::initTransactionCommandService() {
           transaction_batch_factory_,
           config_.stale_stream_max_rounds.value_or(
               kStaleStreamMaxRoundsDefault),
-          command_service_log_manager->getChild("Transport")->getLogger());
+          command_service_log_manager->getChild("Transport")->getLogger(),
+          live_network_parameters_);
 
   log_->info("[Init] => command service");
   return {};
@@ -1051,6 +1104,9 @@ namespace {
     std::shared_ptr<iroha::consensus::yac::YacInit> yac_init;
     logger::LoggerPtr log;
     std::shared_ptr<iroha::Subscription> subscription;
+    /// Non-owning; Irohad outlives the dispatcher callbacks registered in
+    /// run() because subscription_engine_ is its member.
+    Irohad *app;
   };
 
   void processGateObject(ProcessGateObjectContext context,
@@ -1068,6 +1124,7 @@ namespace {
     printSynchronizationEvent(context.log, *event);
     auto round_switch =
         context.ordering_init->processSynchronizationEvent(std::move(*event));
+    context.app->applyNetworkParameters(round_switch.ledger_state);
     if (auto maybe_object = context.yac_init->processRoundSwitch(
             round_switch.next_round, round_switch.ledger_state)) {
       auto round = [](auto &object) { return object.round; };
@@ -1112,7 +1169,8 @@ Irohad::RunResult Irohad::run() {
                        ordering_init(utils::make_weak(ordering_init)),
                        yac_init(utils::make_weak(yac_init)),
                        log(utils::make_weak(log_)),
-                       subscription(utils::make_weak(getSubscription()))](
+                       subscription(utils::make_weak(getSubscription())),
+                       this](
                           consensus::GateObject const &object) {
     auto maybe_synchronizer = synchronizer.lock();
     auto maybe_ordering_init = ordering_init.lock();
@@ -1125,7 +1183,8 @@ Irohad::RunResult Irohad::run() {
                          std::move(maybe_ordering_init),
                          std::move(maybe_yac_init),
                          std::move(maybe_log),
-                         std::move(maybe_subscription)},
+                         std::move(maybe_subscription),
+                         this},
                         object);
     }
   });
@@ -1208,6 +1267,7 @@ Irohad::RunResult Irohad::run() {
        yac_init(utils::make_weak(yac_init)),
        log(utils::make_weak(log_)),
        subscription(utils::make_weak(getSubscription())),
+       this,
        block_height,
        initial_ledger_state] {
         auto maybe_synchronizer = synchronizer.lock();
@@ -1221,7 +1281,8 @@ Irohad::RunResult Irohad::run() {
                                            std::move(maybe_ordering_init),
                                            std::move(maybe_yac_init),
                                            std::move(maybe_log),
-                                           std::move(maybe_subscription)};
+                                           std::move(maybe_subscription),
+                                           this};
           consensus::Round initial_round{block_height,
                                          ordering::kFirstRejectRound};
           auto round_switch =
@@ -1229,6 +1290,7 @@ Irohad::RunResult Irohad::run() {
                   {SynchronizationOutcomeType::kCommit,
                    initial_round,
                    *initial_ledger_state});
+          applyNetworkParameters(round_switch.ledger_state);
           if (auto maybe_object = context.yac_init->processRoundSwitch(
                   round_switch.next_round, round_switch.ledger_state)) {
             auto round = [](auto &object) { return object.round; };

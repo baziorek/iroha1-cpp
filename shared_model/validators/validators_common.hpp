@@ -7,6 +7,7 @@
 #define IROHA_VALIDATORS_COMMON_HPP
 
 #include <google/protobuf/util/time_util.h>
+#include <atomic>
 #include <optional>
 #include <string>
 
@@ -22,8 +23,10 @@ namespace shared_model {
                        bool partial_ordered_batches_are_valid = false,
                        bool txs_duplicates_allowed = false,
                        std::optional<uint32_t> max_past_created_hours = {});
-      /// Maximum allowed amount of transactions within a batch
-      const uint64_t max_batch_size;
+      /// Maximum allowed amount of transactions within a batch.
+      /// Atomic so the on-chain `network.max_proposal_size` override can
+      /// update it at runtime; readers observe a consistent value.
+      std::atomic<uint64_t> max_batch_size;
 
       /// Batch meta can contain more hashes of batch transactions than it
       /// actually has. Used for block validation

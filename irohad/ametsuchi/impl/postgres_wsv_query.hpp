@@ -40,6 +40,10 @@ namespace iroha {
       iroha::expected::Result<iroha::TopBlockInfo, std::string>
       getTopBlockInfo() const override;
 
+      boost::optional<std::map<std::string, std::string>> getAccountDetails(
+          const shared_model::interface::types::AccountIdType &account_id)
+          override;
+
      private:
       /**
        * Executes given lambda of type F, catches exceptions if any, logs the

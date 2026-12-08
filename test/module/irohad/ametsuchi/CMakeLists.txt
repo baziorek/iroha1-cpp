@@ -196,6 +196,12 @@ target_link_libraries(k_times_reconnection_strategy_test
     sync_subscription
     )
 
+addtest(network_parameters_test network_parameters_test.cpp)
+target_link_libraries(network_parameters_test
+    ametsuchi
+    test_logger
+    )
+
 addtest(peer_query_wsv_test peer_query_wsv_test.cpp)
 target_link_libraries(peer_query_wsv_test
     ametsuchi

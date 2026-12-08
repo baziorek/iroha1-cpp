@@ -115,24 +115,34 @@ namespace iroha::ordering {
     assert(count(from.batches_) == from.tx_count_);
   }
 
-  BatchesCache::BatchesCache(std::chrono::minutes const &expiration_range,
-                             bool mst_enabled)
+  BatchesCache::BatchesCache(
+      std::chrono::minutes const &expiration_range,
+      bool mst_enabled,
+      std::shared_ptr<iroha::LiveNetworkParameters> live_params)
       : mst_state_(
             std::make_shared<utils::ReadWriteObject<MSTState, std::mutex>>()),
-        mst_enabled_(mst_enabled) {
+        mst_enabled_(mst_enabled),
+        live_params_(std::move(live_params)) {
     getSubscription()->dispatcher()->repeat(
         SubscriptionEngineHandlers::kNotifications,
         std::chrono::seconds(10ull),  /// repeat task execution period
-        [expiration_range, w_mst_state(utils::make_weak(mst_state_))]() {
+        [expiration_range,
+         w_mst_state(utils::make_weak(mst_state_)),
+         w_live_params(live_params_)]() {
+          auto effective_expiration = expiration_range;
+          if (auto live = w_live_params.lock())
+            if (auto minutes = live->get().mst_expiration_time_min; minutes)
+              effective_expiration = std::chrono::minutes(*minutes);
+
           if (auto s_mst_state = w_mst_state.lock()) {
             auto const now = std::chrono::system_clock::now().time_since_epoch()
                 / std::chrono::milliseconds(1);
 
             s_mst_state->exclusiveAccess(
-                [now, expiration_range](auto &mst_state) {
+                [now, effective_expiration](auto &mst_state) {
                   auto it = mst_state.mst_expirations_.begin();
                   while (it != mst_state.mst_expirations_.end()
-                         && isExpired(it->second, expiration_range, now)) {
+                         && isExpired(it->second, effective_expiration, now)) {
                     auto batch = it->second;
                     it = (mst_state -= it);
                     notifyEngine(std::make_tuple(std::make_pair(

@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "ametsuchi/network_parameters.hpp"
 #include "consensus/consensus_block_cache.hpp"
 #include "consensus/gate_object.hpp"
 #include "consensus/yac/consensus_outcome_type.hpp"
@@ -45,7 +46,8 @@ namespace iroha::consensus::yac {
         ConsistencyModel consistency_model,
         const logger::LoggerManagerTreePtr &consensus_log_manager,
         std::shared_ptr<iroha::network::GenericClientFactory> client_factory,
-        bool syncing_mode);
+        bool syncing_mode,
+        std::shared_ptr<iroha::LiveNetworkParameters> live_params = nullptr);
 
     std::shared_ptr<ServiceImpl> getConsensusNetwork() const;
 
@@ -56,7 +58,9 @@ namespace iroha::consensus::yac {
         std::shared_ptr<LedgerState const> ledger_state);
 
    private:
-    auto createTimer(std::chrono::milliseconds delay_milliseconds);
+    auto createTimer(std::chrono::milliseconds delay_milliseconds,
+                     std::shared_ptr<iroha::LiveNetworkParameters>
+                         live_params = nullptr);
 
     bool initialized_{false};
     std::shared_ptr<ServiceImpl> consensus_network_;

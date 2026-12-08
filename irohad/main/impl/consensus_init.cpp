@@ -112,8 +112,11 @@ std::optional<iroha::consensus::GateObject> YacInit::processRoundSwitch(
   return yac_gate_->processRoundSwitch(round, std::move(ledger_state));
 }
 
-auto YacInit::createTimer(std::chrono::milliseconds delay_milliseconds) {
-  return std::make_shared<TimerImpl>(delay_milliseconds);
+auto YacInit::createTimer(
+    std::chrono::milliseconds delay_milliseconds,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
+  return std::make_shared<TimerImpl>(delay_milliseconds,
+                                     std::move(live_params));
 }
 
 std::shared_ptr<iroha::consensus::yac::YacGate> YacInit::initConsensusGate(
@@ -127,7 +130,8 @@ std::shared_ptr<iroha::consensus::yac::YacGate> YacInit::initConsensusGate(
     ConsistencyModel consistency_model,
     const logger::LoggerManagerTreePtr &consensus_log_manager,
     std::shared_ptr<iroha::network::GenericClientFactory> client_factory,
-    bool /*syncing_mode*/) {
+    bool /*syncing_mode*/,
+    std::shared_ptr<iroha::LiveNetworkParameters> live_params) {
   consensus_network_ = std::make_shared<ServiceImpl>(
       consensus_log_manager->getChild("Service")->getLogger(),
       [](std::vector<VoteMessage> state) {
@@ -138,7 +142,7 @@ std::shared_ptr<iroha::consensus::yac::YacGate> YacInit::initConsensusGate(
       ledger_state->ledger_peers,
       initial_round,
       keypair,
-      createTimer(vote_delay_milliseconds),
+      createTimer(vote_delay_milliseconds, live_params),
       createNetwork(client_factory,
                     consensus_log_manager->getChild("Network")->getLogger()),
       consistency_model,
