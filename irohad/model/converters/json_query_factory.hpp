@@ -8,6 +8,7 @@
 
 #include <typeindex>
 #include <unordered_map>
+#include <vector>
 #include "logger/logger_fwd.hpp"
 #include "model/common.hpp"
 #include "model/converters/json_common.hpp"
@@ -34,6 +35,9 @@ namespace iroha {
          * @return serialized Query in json format
          */
         std::string serialize(std::shared_ptr<const model::Query> model_query);
+
+        /// Names of all query types accepted by deserialize
+        std::vector<std::string> queryTypes() const;
 
        private:
         Convert<std::shared_ptr<model::Query>> toQuery;

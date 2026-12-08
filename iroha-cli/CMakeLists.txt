@@ -17,6 +17,8 @@ target_link_libraries(cli-flags_validators
 
 add_library(client
     client.cpp
+    cli_flag_io.cpp
+    cli_json_io.cpp
     impl/query_response_handler.cpp
     impl/transaction_response_handler.cpp
     impl/grpc_response_handler.cpp
@@ -36,6 +38,7 @@ target_link_libraries(client
     model_generators
     parser
     model
+    protobuf::libprotobuf
     )
 target_include_directories(client PUBLIC
     ${PROJECT_SOURCE_DIR}/iroha-cli

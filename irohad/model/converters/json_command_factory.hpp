@@ -9,6 +9,7 @@
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
+#include <vector>
 #include "model/command.hpp"
 #include "model/common.hpp"
 #include "model/converters/json_common.hpp"
@@ -126,6 +127,9 @@ namespace iroha {
             std::shared_ptr<Command> command);
         optional_ptr<model::Command> deserializeAbstractCommand(
             const rapidjson::Value &document);
+
+        /// Names of all command types accepted by deserializeAbstractCommand
+        std::vector<std::string> commandTypes() const;
 
        private:
         Convert<std::shared_ptr<Command>> toCommand;

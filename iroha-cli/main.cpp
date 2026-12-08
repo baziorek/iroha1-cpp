@@ -6,6 +6,7 @@
 #include <gflags/gflags.h>
 #include <rapidjson/istreamwrapper.h>
 #include <rapidjson/rapidjson.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -15,15 +16,21 @@
 #include "backend/protobuf/proto_block_json_converter.hpp"
 #include "backend/protobuf/queries/proto_query.hpp"
 #include "backend/protobuf/transaction.hpp"
+#include "cli_flag_io.hpp"
+#include "cli_json_io.hpp"
 #include "client.hpp"
 #include "common/result.hpp"
 #include "converters/protobuf/json_proto_converter.hpp"
+#include "cryptography/ed25519_sha3_impl/internal/ed25519_impl.hpp"
+#include "datetime/time.hpp"
 #include "grpc_response_handler.hpp"
 #include "interactive/interactive_cli.hpp"
+#include "iroha-lib/model/Tx.hpp"
 #include "logger/logger.hpp"
 #include "logger/logger_manager.hpp"
 #include "model/converters/json_block_factory.hpp"
 #include "model/converters/json_query_factory.hpp"
+#include "model/converters/pb_common.hpp"
 #include "model/converters/pb_query_factory.hpp"
 #include "model/converters/pb_transaction_factory.hpp"
 #include "model/utils/genesis.hpp"
@@ -48,6 +55,26 @@ DEFINE_string(tls_root_cert, "", "Optional path to PEM root certificate; when se
 DEFINE_string(json_transaction, "", "Transaction in json format");
 // Send already signed and formed query to Iroha peer
 DEFINE_string(json_query, "", "Query in json format");
+
+// Non-interactive transaction/query building from JSON descriptions.
+// Each command/query may use either the interactive "save" JSON format
+// ({"command_type": ...} / {"query_type": ...}) or the protobuf JSON
+// mapping ({"createAccount": {...}} / {"getAccount": {...}}).
+// See --help_commands / --help_queries for the list of accepted types
+// and parameters (generated from the protobuf schema).
+DEFINE_string(commands,
+              "",
+              "JSON array of transaction commands to send");
+DEFINE_string(commands_file,
+              "",
+              "Path to a file with a JSON array of transaction commands");
+DEFINE_string(query, "", "JSON object describing a query to send");
+DEFINE_string(query_file, "", "Path to a file with a JSON query object");
+DEFINE_int32(quorum, 1, "Quorum for transactions built with --commands");
+DEFINE_bool(help_commands,
+            false,
+            "List transaction commands and their parameters");
+DEFINE_bool(help_queries, false, "List queries and their parameters");
 
 // Genesis block generator:
 DEFINE_bool(genesis_block,
@@ -93,8 +120,6 @@ std::optional<iroha_lib::TlsOptions> loadTlsOptions(
 }
 
 int main(int argc, char *argv[]) {
-  gflags::ParseCommandLineFlags(&argc, &argv, true);
-  gflags::ShutDownCommandLineFlags();
   auto log_manager = std::make_shared<logger::LoggerManagerTree>(
                          logger::LoggerConfig{logger::LogLevel::kInfo,
                                               logger::getDefaultLogPatterns()})
@@ -108,6 +133,20 @@ int main(int argc, char *argv[]) {
       log_manager->getChild("JsonQueryFactory")->getLogger();
   const auto keys_manager_log =
       log_manager->getChild("KeysManager")->getLogger();
+
+  // Extract per-command/query flags (--transferAsset, --src_account_id, ...)
+  // before gflags parsing; they are removed from argv so gflags only
+  // sees its own flags.
+  auto flag_extraction =
+      iroha_cli::extractCommandLineFlags(argc, argv, logger);
+  if (auto e = iroha::expected::resultToOptionalError(flag_extraction)) {
+    logger->error("Invalid command line flags: {}", e.value());
+    return EXIT_FAILURE;
+  }
+  const auto &flag_spec = flag_extraction.assumeValue();
+
+  gflags::ParseCommandLineFlags(&argc, &argv, true);
+  gflags::ShutDownCommandLineFlags();
   // Generate new genesis block now Iroha network
   if (FLAGS_genesis_block) {
     auto writeGenesisBlock = [&logger](const shared_model::proto::Block &block) {
@@ -229,6 +268,165 @@ int main(int argc, char *argv[]) {
           logger->error("Cannot serialize query to protobuf format.");
         }
       }
+    }
+  }
+  // Non-interactive JSON-driven transaction/query submission
+  else if (FLAGS_help_commands or FLAGS_help_queries or
+           not FLAGS_commands.empty() or not FLAGS_commands_file.empty() or
+           not FLAGS_query.empty() or not FLAGS_query_file.empty() or
+           not flag_spec.empty()) {
+    const auto help_log = log_manager->getChild("Help")->getLogger();
+    if (FLAGS_help_commands) {
+      iroha_cli::printCommandHelp(help_log);
+      return EXIT_SUCCESS;
+    }
+    if (FLAGS_help_queries) {
+      iroha_cli::printQueryHelp(help_log);
+      return EXIT_SUCCESS;
+    }
+
+    const auto readSpec = [&logger](const std::string &inline_value,
+                                    const std::string &file_value,
+                                    const char *what) -> std::string {
+      if (not inline_value.empty() && not file_value.empty()) {
+        logger->error("Specify either --{} or --{}_file, not both", what,
+                      what);
+        return {};
+      }
+      if (not file_value.empty()) {
+        std::ifstream file(file_value);
+        if (not file) {
+          logger->error("Cannot open file '{}'", file_value);
+          return {};
+        }
+        return {std::istreambuf_iterator<char>(file),
+                std::istreambuf_iterator<char>()};
+      }
+      return inline_value;
+    };
+
+    const auto commands_json =
+        readSpec(FLAGS_commands, FLAGS_commands_file, "commands");
+    const auto query_json = readSpec(FLAGS_query, FLAGS_query_file, "query");
+    if (commands_json.empty() && query_json.empty() && flag_spec.empty()) {
+      logger->error("Nothing to do: provide --commands/--commands_file "
+                    "and/or --query/--query_file, or command/query flags "
+                    "(see -help_commands/-help_queries)");
+      return EXIT_FAILURE;
+    }
+    if (FLAGS_account_name.empty()) {
+      logger->error("Specify your account name (--account_name)");
+      return EXIT_FAILURE;
+    }
+
+    const auto tls = loadTlsOptions(FLAGS_tls_root_cert, logger);
+    if (FLAGS_tls_root_cert.size() and not tls) {
+      return 1;
+    }
+    iroha_cli::CliClient client(FLAGS_peer_ip, FLAGS_torii_port, tls);
+    iroha_cli::GrpcResponseHandler response_handler(
+        response_handler_log_manager);
+
+    auto keypair = iroha_lib::loadKeyFiles(FLAGS_account_name,
+                                            FLAGS_pass_phrase,
+                                            FLAGS_key_path,
+                                            keys_manager_log);
+    if (auto e = iroha::expected::resultToOptionalError(keypair)) {
+      logger->error("Keypair error: {}", e.value());
+      return EXIT_FAILURE;
+    }
+    std::unique_ptr<iroha::keypair_t> old_keypair(
+        makeOldModel(keypair.assumeValue()));
+
+    // Collect commands from --commands/--commands_file JSON and from
+    // per-command flags (--transferAsset --src_account_id=... etc.).
+    std::vector<iroha::protocol::Command> all_commands;
+    if (not commands_json.empty()) {
+      auto commands =
+          iroha_cli::commandsFromJson(commands_json,
+                                      log_manager->getChild("Commands")
+                                          ->getLogger());
+      if (auto e = iroha::expected::resultToOptionalError(commands)) {
+        logger->error("Cannot parse commands: {}", e.value());
+        return EXIT_FAILURE;
+      }
+      auto parsed = commands.assumeValue();
+      all_commands.insert(all_commands.end(),
+                          std::make_move_iterator(parsed.begin()),
+                          std::make_move_iterator(parsed.end()));
+    }
+    if (std::any_of(flag_spec.invocations.begin(),
+                    flag_spec.invocations.end(),
+                    [](const auto &inv) { return not inv.is_query; })) {
+      auto flag_commands = iroha_cli::commandsFromFlags(
+          flag_spec, log_manager->getChild("Flags")->getLogger());
+      if (auto e =
+              iroha::expected::resultToOptionalError(flag_commands)) {
+        logger->error("Cannot build commands from flags: {}", e.value());
+        return EXIT_FAILURE;
+      }
+      auto parsed = flag_commands.assumeValue();
+      all_commands.insert(all_commands.end(),
+                          std::make_move_iterator(parsed.begin()),
+                          std::make_move_iterator(parsed.end()));
+    }
+
+    if (not all_commands.empty()) {
+      iroha_lib::Tx tx(FLAGS_account_name,
+                       *old_keypair,
+                       iroha::time::now(),
+                       FLAGS_quorum);
+      for (const auto &command : all_commands) {
+        tx.addCommand(command);
+      }
+      const auto signed_tx = tx.signAndAddSignature();
+      logger->info("Send transaction to {}:{}", FLAGS_peer_ip,
+                   FLAGS_torii_port);
+      response_handler.handle(client.sendTx(signed_tx));
+    }
+
+    // Collect the query from --query/--query_file JSON or from a
+    // per-query flag (--getAccount --account_id=... etc.).
+    std::optional<iroha::protocol::Query> parsed_query;
+    if (not query_json.empty()) {
+      auto query =
+          iroha_cli::queryFromJson(query_json,
+                                   FLAGS_account_name,
+                                   log_manager->getChild("Query")->getLogger());
+      if (auto e = iroha::expected::resultToOptionalError(query)) {
+        logger->error("Cannot parse query: {}", e.value());
+        return EXIT_FAILURE;
+      }
+      parsed_query = query.assumeValue();
+    } else if (std::any_of(flag_spec.invocations.begin(),
+                           flag_spec.invocations.end(),
+                           [](const auto &inv) { return inv.is_query; })) {
+      auto payload = iroha_cli::queryPayloadFromFlags(
+          flag_spec, log_manager->getChild("Flags")->getLogger());
+      if (auto e = iroha::expected::resultToOptionalError(payload)) {
+        logger->error("Cannot build query from flags: {}", e.value());
+        return EXIT_FAILURE;
+      }
+      auto query = iroha_cli::queryFromPayload(
+          payload.assumeValue(), FLAGS_account_name);
+      if (auto e = iroha::expected::resultToOptionalError(query)) {
+        logger->error("Cannot build query: {}", e.value());
+        return EXIT_FAILURE;
+      }
+      parsed_query = query.assumeValue();
+    }
+
+    if (parsed_query) {
+      // Sign the query (signature was cleared during parsing).
+      auto &signed_query = *parsed_query;
+      auto signature = iroha::sign(iroha::hash(signed_query).to_string(),
+                                   old_keypair->pubkey,
+                                   old_keypair->privkey);
+      auto *sig = signed_query.mutable_signature();
+      sig->set_signature(signature.to_hexstring());
+      sig->set_public_key(old_keypair->pubkey.to_hexstring());
+      logger->info("Send query to {}:{}", FLAGS_peer_ip, FLAGS_torii_port);
+      response_handler.handle(client.sendQuery(signed_query));
     }
   }
   // Run iroha-cli in interactive mode
