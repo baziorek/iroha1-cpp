@@ -106,15 +106,17 @@ else()
     # refresh the archive index (ranlib is a no-op if unavailable)
     execute_process(COMMAND ranlib "${OUTPUT_FILE}" RESULT_VARIABLE rc)
 
-    # Strip debug info from release configurations — a Debug archive is
-    # ~10x larger mostly due to symbols. RelWithDebInfo keeps its -g
-    # lineinfo intentionally, so only pure release configs are stripped.
+    # Strip debug info only from release configurations — a Debug archive
+    # is ~10x larger mostly due to debug sections. --strip-debug removes
+    # .debug_* sections while preserving the symbol table, so the merged
+    # archive stays linkable for SDK consumers. RelWithDebInfo keeps its
+    # -g lineinfo intentionally, so only pure release configs are stripped.
     if(NOT CONFIG)
         set(CONFIG "${DEFAULT_CONFIG}")
     endif()
     if(CONFIG MATCHES "^(Release|MinSizeRel)$" AND STRIP_TOOL)
         execute_process(
-            COMMAND "${STRIP_TOOL}" "${OUTPUT_FILE}"
+            COMMAND "${STRIP_TOOL}" --strip-debug "${OUTPUT_FILE}"
             RESULT_VARIABLE strip_rc
         )
         if(NOT strip_rc EQUAL 0)
