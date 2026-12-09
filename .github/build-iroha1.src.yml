@@ -45,10 +45,10 @@ name: Iroha1
 ## TODO make these different workflows - reduce number of conditionals inside jobs like 'step_detect_commented_pr'
 on:
   push:
-    branches: [ iroha1-main, support/1.*, edge]
+    branches: [ iroha1-main, support/1.*, edge, release/1.*]
     tags: '**'
   pull_request:
-    branches: [ iroha1-main, support/1.*, edge]  ## target branches
+    branches: [ iroha1-main, support/1.*, edge, release/1.*]  ## target branches
   workflow_dispatch:
     ## NOTE: Able to run via cmdline: gh workflow run Iroha1
     inputs:
