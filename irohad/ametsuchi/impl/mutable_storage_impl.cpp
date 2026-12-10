@@ -136,6 +136,14 @@ namespace iroha::ametsuchi {
     return ledger_state_;
   }
 
+  std::optional<iroha::TopBlockInfo> MutableStorageImpl::getTopBlockInfo()
+      const {
+    if (not ledger_state_) {
+      return std::nullopt;
+    }
+    return (*ledger_state_)->top_block_info;
+  }
+
   expected::Result<MutableStorage::CommitResult, std::string>
   MutableStorageImpl::commit(BlockStorage &block_storage) && {
     if (committed) {

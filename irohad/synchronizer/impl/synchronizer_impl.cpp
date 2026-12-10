@@ -5,6 +5,7 @@
 
 #include "synchronizer/impl/synchronizer_impl.hpp"
 
+#include <format>
 #include <utility>
 
 #include "ametsuchi/block_query_factory.hpp"
@@ -95,17 +96,53 @@ iroha::ametsuchi::CommitResult SynchronizerImpl::downloadAndCommitMissingBlocks(
   auto storage = std::move(storage_result).assumeValue();
   auto my_height = start_height;
 
-  // The ledger state carried by the gate object may be stale: the node
-  // can commit blocks (e.g. via consensus) while a synchronization is
-  // already in flight. Always resume from the actual top block height,
-  // otherwise already-applied blocks fail validation and the node gets
-  // stuck retrying the same range forever.
-  if (auto block_query = block_query_factory_->createBlockQuery()) {
-    const auto top_height = (*block_query)->getTopBlockHeight();
-    if (top_height > my_height) {
-      my_height = top_height;
+  // The download cursor must come from the applied world-state tip of
+  // this storage snapshot, not from the block store: persistent blocks
+  // are inserted before the world-state transaction commits, so the
+  // store height can be ahead of the applied state. Using the store
+  // height would skip blocks that were never applied and could emit a
+  // successful synchronization event with an older applied height.
+  if (auto top_block = storage->getTopBlockInfo()) {
+    if (top_block->height > my_height) {
+      my_height = top_block->height;
     }
   }
+
+  // Handle store/state disagreement explicitly: blocks that sit in the
+  // block store without a committed world state (e.g. after a failed
+  // world-state commit) are replayed from local storage. Re-downloading
+  // them would fail later on duplicate insert at commit time.
+  if (auto block_query = block_query_factory_->createBlockQuery()) {
+    const auto store_height = (*block_query)->getTopBlockHeight();
+    while (my_height < store_height) {
+      const auto next_height = my_height + 1;
+      auto maybe_block = (*block_query)->getBlock(next_height);
+      if (iroha::expected::hasError(maybe_block)) {
+        const auto &error = maybe_block.assumeError();
+        log_->warn(
+            "failed to read locally stored block {}: {} (code {})",
+            next_height,
+            error.message,
+            static_cast<int>(error.code));
+        break;
+      }
+      auto block = std::move(maybe_block).assumeValue();
+      if (not block) {
+        log_->warn("no block {} in local storage despite top height {}",
+                   next_height,
+                   store_height);
+        break;
+      }
+      std::shared_ptr<const shared_model::interface::Block> shared_block =
+          std::move(block);
+      if (not validator_->validateAndApply(shared_block, *storage)) {
+        return expected::makeError(std::format(
+            "locally stored block {} failed validation", next_height));
+      }
+      my_height = shared_block->height();
+    }
+  }
+
   if (my_height >= target_height) {
     // already caught up — nothing to download
     return mutable_factory_->commit(std::move(storage));

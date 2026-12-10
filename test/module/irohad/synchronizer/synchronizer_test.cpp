@@ -292,6 +292,68 @@ TEST_F(SynchronizerTest, ValidWhenValidChainMultipleBlocks) {
 }
 
 /**
+ * @given block store is ahead of the applied world state (a world-state
+ * commit failed after blocks were persisted)
+ * @when catch-up runs
+ * @then the orphaned block is replayed from local storage, the download
+ * cursor resumes at the applied tip, and only the missing block is
+ * fetched from peers
+ */
+TEST_F(SynchronizerTest, ReplaysStoreAheadBlocksBeforeDownload) {
+  const auto target_height = kHeight + 1;
+  auto target_commit = makeCommit(target_height);
+
+  auto mutable_storage = std::make_unique<MockMutableStorage>();
+  EXPECT_CALL(*mutable_storage, getTopBlockInfo())
+      .WillRepeatedly(Return(std::optional<iroha::TopBlockInfo>(
+          ledger_state->top_block_info)));
+  EXPECT_CALL(*mutable_factory, createMutableStorage(_))
+      .WillOnce(Return(ByMove(
+          expected::makeValue<std::unique_ptr<MutableStorage>>(
+              std::move(mutable_storage)))));
+
+  // block store top is one block ahead of the applied world state
+  EXPECT_CALL(*block_query, getTopBlockHeight())
+      .WillRepeatedly(Return(kHeight));
+
+  shared_model::proto::UnsignedWrapper<shared_model::proto::Block>
+      orphaned_block{TestUnsignedBlockBuilder()
+                         .height(kHeight)
+                         .createdTime(iroha::time::now())
+                         .build()};
+  for (const auto &key : ledger_peer_keys) {
+    orphaned_block.signAndAddSignature(key);
+  }
+  std::unique_ptr<shared_model::interface::Block> orphaned_ptr =
+      std::make_unique<shared_model::proto::Block>(
+          std::move(orphaned_block).finish());
+  EXPECT_CALL(*block_query, getBlock(kHeight))
+      .WillOnce(Return(ByMove(expected::makeValue<
+                              std::unique_ptr<shared_model::interface::Block>>(
+          std::move(orphaned_ptr)))));
+
+  EXPECT_CALL(*chain_validator, validateAndApply(_, _))
+      .WillOnce(Return(true));
+  EXPECT_CALL(*chain_validator, validateAndApply(target_commit, _))
+      .WillOnce(Return(true));
+  EXPECT_CALL(*block_loader, retrieveBlocks(kHeight, _))
+      .WillOnce(Return(ByMove(make_reader({target_commit}))));
+
+  EXPECT_CALL(*mutable_factory, commit_(_))
+      .WillOnce(Return(ByMove(expected::makeValue(std::make_shared<LedgerState>(
+          ledger_peers,
+          shared_model::interface::types::PeerList{},
+          target_height,
+          target_commit->hash())))));
+
+  auto commit_event = synchronizer->processOutcome(consensus::VoteOther(
+      consensus::Round{target_height, 1}, ledger_state, public_keys, hash));
+  ASSERT_TRUE(commit_event);
+  ASSERT_EQ(commit_event->sync_outcome, SynchronizationOutcomeType::kCommit);
+  ASSERT_EQ(commit_event->round.block_round, target_height);
+}
+
+/**
  * @given A commit from consensus and initialized components
  * @when gate have voted for other block
  * @then retrieveBlocks called again after unsuccessful download attempt
