@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <endpoint.grpc.pb.h>
 #include <grpc++/grpc++.h>
 #include <memory>
@@ -83,7 +84,9 @@ public:
     ToriiResponse getTxStatus(const std::string& tx_hash);
     grpc::Status getTxStatus(
             const std::string& tx_hash,
-            ToriiResponse* response);
+            ToriiResponse* response,
+            std::chrono::system_clock::time_point deadline
+                    = std::chrono::system_clock::time_point::max());
 
     std::unique_ptr<TxStatusStream> sendStatusStream(
             const std::string& tx_hash);

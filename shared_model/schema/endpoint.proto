@@ -25,6 +25,9 @@ enum TxStatus {
   NOT_RECEIVED = 7;
   MST_PENDING = 8;
   ENOUGH_SIGNATURES_COLLECTED = 9;
+  // Client-side outcome: the transaction was submitted but no status
+  // verdict could be obtained (e.g. all status polls failed).
+  UNKNOWN_STATUS = 10;
 }
 
 message ToriiResponse {

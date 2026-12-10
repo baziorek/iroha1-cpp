@@ -40,12 +40,20 @@ namespace iroha_cli {
             {iroha::protocol::TxStatus::MST_PENDING,
              "Transaction has not collected quorum of signatures."},
             {iroha::protocol::TxStatus::ENOUGH_SIGNATURES_COLLECTED,
-             "Transaction has collected all signatures."}};
+             "Transaction has collected all signatures."},
+            {iroha::protocol::TxStatus::UNKNOWN_STATUS,
+             "Transaction status could not be determined - no verdict "
+             "was received from the status endpoint. The transaction was "
+             "submitted successfully; check its status later."}};
 
     const auto status = response.tx_status();
     std::string message;
     try {
       message = userMessageMap.at(status);
+      if (status == iroha::protocol::TxStatus::UNKNOWN_STATUS
+          && !response.tx_hash().empty()) {
+        message += " tx_hash: " + response.tx_hash();
+      }
       if (not response.err_or_cmd_name().empty()) {
         message += " error '" + response.err_or_cmd_name() + "'";
       }
