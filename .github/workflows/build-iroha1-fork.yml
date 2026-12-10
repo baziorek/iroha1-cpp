@@ -1221,6 +1221,13 @@ jobs:
             fi
             sleep 5
           done
+          # Exercise the in-image probe script against live states:
+          # healthy node must pass, unreachable endpoint must fail.
+          docker exec iroha-smoke /healthcheck.sh
+          if docker exec iroha-smoke env IROHA_HEALTHCHECK_PORT=1 /healthcheck.sh; then
+            echo "healthcheck.sh unexpectedly passed on dead endpoint" >&2
+            exit 1
+          fi
           docker logs iroha-smoke | tail -50 || true
           docker rm -f iroha-smoke >/dev/null 2>&1 || true
           test -n "$healthy"
@@ -1457,6 +1464,13 @@ jobs:
             fi
             sleep 5
           done
+          # Exercise the in-image probe script against live states:
+          # healthy node must pass, unreachable endpoint must fail.
+          docker exec iroha-smoke /healthcheck.sh
+          if docker exec iroha-smoke env IROHA_HEALTHCHECK_PORT=1 /healthcheck.sh; then
+            echo "healthcheck.sh unexpectedly passed on dead endpoint" >&2
+            exit 1
+          fi
           docker logs iroha-smoke | tail -50 || true
           docker rm -f iroha-smoke >/dev/null 2>&1 || true
           test -n "$healthy"

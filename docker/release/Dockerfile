@@ -20,15 +20,14 @@ RUN echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Tim
 
 WORKDIR /opt/iroha_data
 
-COPY entrypoint.sh wait-for-it.sh /
-RUN chmod +x /entrypoint.sh /wait-for-it.sh
+COPY entrypoint.sh wait-for-it.sh healthcheck.sh /
+RUN chmod +x /entrypoint.sh /wait-for-it.sh /healthcheck.sh
 
 # /healthcheck is served by the built-in HTTP server (default port 50508,
-# configurable via "healthcheck_port" in config.json).
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${IROHA_HEALTHCHECK_PORT:-50508} && \
-        printf "GET /healthcheck HTTP/1.0\r\n\r\n" >&3 && \
-        grep -q "200" <&3' || exit 1
+# configurable via "healthcheck_port" in config.json). The probe script
+# implements the readiness contract: HTTP 200 AND JSON "status":true.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+    CMD ["/healthcheck.sh"]
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["irohad"]
