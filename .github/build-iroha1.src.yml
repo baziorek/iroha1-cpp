@@ -220,6 +220,12 @@ jobs:
         run: |
           set -x
           cat /tmp/comment_body
+          ## Published artifacts must come from tested builds: reject any
+          ## build spec that disables test compilation/CTest on tag refs.
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && grep -q 'skip_testing' /tmp/comment_body; then
+            echo "::error::skip_testing is not allowed for tag builds - published artifacts require passing tests"
+            exit 1
+          fi
           cat /tmp/comment_body | .github/chatops-gen-matrix.sh
           echo "matrix_ubuntu=$(cat matrix_ubuntu)" >> "$GITHUB_OUTPUT"
           echo "matrix_ubuntu_release=$(cat matrix_ubuntu_release)" >> "$GITHUB_OUTPUT"
@@ -632,15 +638,18 @@ jobs:
           CTEST_integration_args='--repeat until-pass:10'  ## FIXME remove this hack
           CTEST_system_args='--repeat until-pass:10'       ## FIXME remove this hack
 
+          declare -A CTEST_RC=()
           for cathegory in ${CTEST_CATHEGORIES[@]} ;do
             echo >&2 ::group::"$cathegory tests"
             set -x
             timeout_name=CTEST_${cathegory}_timeout;   timeout=${!timeout_name:-$CTEST_DEFAULT_timeout}
             parallel_name=CTEST_${cathegory}_parallel; parallel=${!parallel_name:-}
             args_name=CTEST_${cathegory}_args; args=${!args_name:-}
+            ctest_rc=0
             ctest -R "^${cathegory}_" ${parallel:+--parallel $parallel} --output-on-failure --no-tests=error --timeout $timeout ${args:-} \
               | tee ctest_$cathegory.out \
-              || true
+              || ctest_rc=$?
+            CTEST_RC[$cathegory]=$ctest_rc
             set +x
             echo >&2 ::endgroup::
           done
@@ -655,7 +664,26 @@ jobs:
             if o=$(grep_failed_tests $f | only_allowed_to_fail | list_to_line) ;then
               echo "::warning::The following $t tests FAILED and ALLOWED TO FAIL: $o"
             fi
+            ## A non-zero ctest exit without a "tests FAILED" section means the
+            ## run did not complete (crash, timeout, --no-tests=error, ...).
+            ## Such a category cannot count towards a passing test receipt.
+            if [ "${CTEST_RC[$t]:-0}" -ne 0 ] && ! grep -q 'The following tests FAILED:' "$f"; then
+              echo "::error::CTest category '$t' exited abnormally (rc=${CTEST_RC[$t]}) with no FAILED section - results incomplete"
+              tests_passed=false
+            fi
           done
+          {
+            echo "sha=${GITHUB_SHA}"
+            echo "ref=${GITHUB_REF}"
+            echo "buildspec=${{ matrix.buildspec }}"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "ctest=$(ctest --version | head -1)"
+            for t in ${CTEST_CATHEGORIES[@]} ;do
+              echo "category_${t}_rc=${CTEST_RC[$t]:-0}"
+            done
+            echo "result=$tests_passed"
+          } > test-receipt.txt
+          cat test-receipt.txt
           $tests_passed
 
       - &step_free_disk_space_before_cpack
@@ -689,6 +717,9 @@ jobs:
           build_type=$(echo $BuildType | tr A-Z a-z | sed -E -es,debug,dbg, -es,release,rel, )
           test $build_type = dbg -o $build_type = rel
           uses=$(echo "$features" | tr ' ' - | tr A-Z a-z)
+          ## Keep skip_testing builds in distinct artifacts so they can
+          ## never be mistaken for tested ones downstream.
+          test "${skip_testing:-}" = skip_testing && uses="${uses:+${uses}-}skip_testing"
           _os=${OS:+-$OS}  _cc=${cc:+-$cc}  _build_type=${build_type:+-$build_type}  _uses=${uses:+-$uses}
           echo >>$GITHUB_ENV  ARTIFACT_SUFFIX=$_os$_cc$_build_type$_uses
           echo >>$GITHUB_ENV  _uses_suffix=$_uses
@@ -719,6 +750,15 @@ jobs:
           path: |
             build/test_bin/**
             build/test_data/**
+      - name: Upload test receipt artifact
+        ## Non-empty receipt is the publishable evidence that CTest ran
+        ## and passed for this exact source and configuration.
+        if: env.skip_testing == ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: iroha-test-receipt${{env.ARTIFACT_SUFFIX}}
+          path: build/test-receipt.txt
+          if-no-files-found: error
 
   ## Just because release is built 2..3 times faster make it a different job
   build-UR:
@@ -914,6 +954,29 @@ jobs:
           pattern: iroha-deb-ubuntu-gcc14-rel*
           merge-multiple: true
           path: dist
+      -
+        name: Download test receipt artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: iroha-test-receipt-ubuntu-gcc14-rel*
+          merge-multiple: true
+          path: test-receipts
+      -
+        name: Verify test receipts
+        ## Every published artifact must be backed by a non-empty CTest
+        ## receipt for this exact source commit - builds made with
+        ## skip_testing produce no receipt and cannot reach this point.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          receipts=(test-receipts/*.txt)
+          test ${#receipts[@]} -gt 0 || { echo "::error::no test receipt artifacts found for this release"; exit 1; }
+          found=""
+          for r in "${receipts[@]}"; do
+            echo "--- $r"; cat "$r"
+            grep -q "^sha=$GITHUB_SHA$" "$r" && found=1
+          done
+          test -n "$found" || { echo "::error::no passing test receipt for $GITHUB_SHA"; exit 1; }
       -
         name: Download AppImage artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
