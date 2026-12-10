@@ -4,6 +4,7 @@
  */
 
 #include "interactive/interactive_transaction_cli.hpp"
+#include "interactive/proto_json_io.hpp"
 
 #include <fstream>
 #include <unordered_set>
@@ -13,10 +14,7 @@
 #include "datetime/time.hpp"
 #include "grpc_response_handler.hpp"
 #include "logger/logger.hpp"
-#include "model/converters/json_common.hpp"
-#include "model/converters/json_transaction_factory.hpp"
 #include "model/converters/pb_common.hpp"
-#include "model/converters/pb_transaction_factory.hpp"
 #include "parser/parser.hpp"  // for parser::ParseValue
 
 namespace iroha_cli {
@@ -593,21 +591,18 @@ namespace iroha_cli {
       // Forming a transaction
       auto tx = buildTransaction();
 
-      // Convert proto transaction back to the model one and serialize it
+      // Serialize the signed protobuf transaction directly to JSON
       // BEFORE opening the destination file (ofstream truncates it) and
       // before clearing the command queue - a failed conversion must not
-      // destroy either.
-      auto model_tx =
-          iroha::model::converters::PbTransactionFactory::deserialize(tx);
-      if (not model_tx) {
-        std::cout << "Cannot serialize transaction" << std::endl;
+      // destroy either. The proto JSON mapping preserves the exact
+      // signed payload (the legacy model converters can reorder role
+      // permissions or drop fields), and the round-trip check rejects
+      // any representation that would not verify the signature.
+      auto json_string = serializeSignedProtoToJson(tx);
+      if (iroha::expected::hasError(json_string)) {
+        std::cout << json_string.assumeError() << std::endl;
         return true;
       }
-
-      iroha::model::converters::JsonTransactionFactory json_factory;
-      auto json_doc = json_factory.serialize(*model_tx);
-      auto json_string =
-          iroha::model::converters::jsonToString(json_doc);
 
       auto path = params[0];
       std::ofstream output_file(path);
@@ -617,7 +612,7 @@ namespace iroha_cli {
         return true;
       }
 
-      output_file << json_string;
+      output_file << json_string.assumeValue();
 
       // clear commands so that we can start creating new tx
       commands_.clear();

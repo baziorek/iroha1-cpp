@@ -13,9 +13,8 @@
 #include "datetime/time.hpp"
 #include "grpc_response_handler.hpp"
 #include "interactive/interactive_query_cli.hpp"
+#include "interactive/proto_json_io.hpp"
 #include "logger/logger.hpp"
-#include "model/converters/json_query_factory.hpp"
-#include "model/converters/pb_query_factory.hpp"
 #include "model/queries/get_asset_info.hpp"
 #include "model/queries/get_roles.hpp"
 
@@ -291,21 +290,18 @@ namespace iroha_cli {
     bool InteractiveQueryCli::parseSaveFile(QueryParams params) {
       const auto signed_query = query_->signAndAddSignature();
 
-      // Convert proto query back to the model one and serialize it
-      // BEFORE touching the destination file - opening the ofstream
-      // truncates an existing file, so a failed conversion must not
-      // reach that point.
-      auto model_query =
-          iroha::model::converters::PbQueryFactory(pb_qry_factory_log_)
-              .deserialize(signed_query);
-      if (not model_query) {
-        std::cout << "Cannot serialize query" << std::endl;
+      // Serialize the signed protobuf query directly to JSON BEFORE
+      // touching the destination file - opening the ofstream truncates
+      // an existing file, so a failed conversion must not reach that
+      // point. The proto JSON mapping preserves the exact signed
+      // payload (the legacy model converters can drop query pagination
+      // or reorder fields), and the round-trip check rejects any
+      // representation that would not verify the signature.
+      auto json_string = serializeSignedProtoToJson(signed_query);
+      if (iroha::expected::hasError(json_string)) {
+        std::cout << json_string.assumeError() << std::endl;
         return true;
       }
-
-      iroha::model::converters::JsonQueryFactory json_factory(
-          json_qry_factory_log_);
-      auto json_string = json_factory.serialize(*model_query);
 
       auto path = params[0];
       std::ofstream output_file(path);
@@ -315,7 +311,7 @@ namespace iroha_cli {
         return true;
       }
 
-      output_file << json_string;
+      output_file << json_string.assumeValue();
       std::cout << "Successfully saved!" << std::endl;
       printEnd();
       // Stop parsing
