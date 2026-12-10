@@ -46,6 +46,18 @@ endif()
 SET(CPACK_PACKAGE_VERSION ${IROHA_VERSION})
 message(STATUS "[IROHA_VERSION] '${IROHA_VERSION}'")
 
+if(PACKAGE_DEB AND NOT PACKAGE_RPM)
+  ## Debian prerelease ordering: "1.6.1.rc1" sorts AFTER "1.6.1" in dpkg
+  ## version comparison, which breaks `apt upgrade` from a release
+  ## candidate. The Debian convention is the tilde form "1.6.1~rc1",
+  ## which sorts before the final release. '~' is not allowed in RPM
+  ## versions, so the conversion is applied only when RPM packaging is
+  ## not requested in the same build.
+  string(REGEX REPLACE "[._]rc\\.?([0-9]+)" "~rc\\1" IROHA_VERSION "${IROHA_VERSION}")
+  set(CPACK_PACKAGE_VERSION ${IROHA_VERSION})
+  message(STATUS "[IROHA_VERSION] debian-normalized: '${IROHA_VERSION}'")
+endif()
+
 if (CMAKE_BUILD_TYPE MATCHES Release)
   SET(CPACK_STRIP_FILES TRUE)
 else()
