@@ -1620,6 +1620,12 @@ jobs:
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         id: build_and_push_ghcr
         name: Build and push to GHCR
@@ -1635,6 +1641,12 @@ jobs:
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - name: Smoke test runtime image
         env:
           DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
@@ -1877,6 +1889,12 @@ jobs:
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         id: build_and_push_ghcr
         name: Build and push to GHCR
@@ -1892,6 +1910,12 @@ jobs:
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - name: Smoke test runtime image
         env:
           DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}

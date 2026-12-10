@@ -1087,12 +1087,24 @@ jobs:
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - <<: *step_docker_build_and_push_ghcr
         with:
           <<: *step_docker_build_and_push_ghcr-with
           context: docker/release/
           push: false
           load: true
+          ## buildx embeds OCI attestations (provenance/SBOM) by default;
+          ## the loaded image index then references blobs that plain
+          ## 'docker push' cannot send -> "unknown blob". Disabled here:
+          ## the image is pushed via docker push after the smoke test.
+          provenance: false
+          sbom: false
       - name: Smoke test runtime image
         env:
           DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
