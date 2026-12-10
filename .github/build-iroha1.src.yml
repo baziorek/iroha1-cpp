@@ -1142,32 +1142,30 @@ jobs:
           docker logs iroha-smoke | tail -50 || true
           docker rm -f iroha-smoke >/dev/null 2>&1 || true
           test -n "$healthy"
-      - name: Push images to registries
-        env:
-          DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
-          GHCR_TAGS: ${{ steps.meta_ghcr.outputs.tags }}
-          PUSH_DOCKERHUB: ${{ steps.docker_login.outcome == 'success' }}
-          PUSH_GHCR: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
-        run: |
-          set -euo pipefail
-          push_tags() {
-            local tags="$1"
-            while IFS= read -r tag; do
-              [ -n "$tag" ] || continue
-              echo "Pushing $tag"
-              docker push "$tag"
-            done <<< "$tags"
-          }
-          if [ "$PUSH_DOCKERHUB" = "true" ]; then
-            push_tags "$DOCKERHUB_TAGS"
-          else
-            echo "::warning::DockerHub login unavailable - DockerHub tags not pushed"
-          fi
-          if [ "$PUSH_GHCR" = "true" ]; then
-            push_tags "$GHCR_TAGS"
-          else
-            echo "Fork pull request - GITHUB_TOKEN is read-only, GHCR tags not pushed"
-          fi
+      ## Publish via buildx, not 'docker push': pushing the --load'ed
+      ## image with the docker CLI fails on the ~860MB deb layer with
+      ## "unknown blob" against GHCR. This second build is a cache hit
+      ## in the same buildx builder, so it only re-exports and pushes.
+      - name: Push DockerHub image
+        if: ${{ steps.docker_login.outcome == 'success' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          <<: *step_docker_build_and_push_with
+          context: docker/release/
+          push: true
+          load: false
+          provenance: false
+          sbom: false
+      - name: Push GHCR image
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          <<: *step_docker_build_and_push_ghcr-with
+          context: docker/release/
+          push: true
+          load: false
+          provenance: false
+          sbom: false
       # - *step_docker_move_cache
 
   docker-D:
