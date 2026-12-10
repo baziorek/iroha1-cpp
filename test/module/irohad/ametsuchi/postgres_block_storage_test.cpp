@@ -6,6 +6,8 @@
 #include "ametsuchi/impl/postgres_block_storage.hpp"
 #include "ametsuchi/impl/postgres_block_storage_factory.hpp"
 
+#include <soci/soci.h>
+
 #include "ametsuchi/impl/k_times_reconnection_strategy.hpp"
 #include "ametsuchi/impl/postgres_options.hpp"
 #include "backend/protobuf/proto_transport_factory.hpp"
@@ -169,6 +171,26 @@ TEST_F(PostgresBlockStorageTest, FetchBlocks) {
   ASSERT_TRUE(fetched.count(height_ + 2));
   ASSERT_EQ(block.blob(), fetched.at(height_)->blob());
   ASSERT_EQ(third_block.blob(), fetched.at(height_ + 2)->blob());
+}
+
+/**
+ * @given initialized block storage whose backing table was dropped
+ * @when fetchBlocks is called
+ * @then an empty map is returned and no exception escapes - the failure
+ * happens while SOCI builds the rowset, i.e. before row iteration
+ */
+TEST_F(PostgresBlockStorageTest, FetchBlocksDbError) {
+  {
+    soci::session sql(*pool_wrapper_->connection_pool_);
+    soci::statement st = (sql.prepare << "DROP TABLE " << test_table_);
+    st.execute(true);
+  }
+
+  std::map<shared_model::interface::types::HeightType,
+           std::unique_ptr<shared_model::interface::Block>>
+      fetched;
+  ASSERT_NO_THROW(fetched = block_storage_->fetchBlocks({height_}));
+  ASSERT_TRUE(fetched.empty());
 }
 
 /**
