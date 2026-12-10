@@ -110,7 +110,7 @@ logPtrIs(LogData const &log) {
   return Pointee(AllOf(
       Property(&EngineLog::getAddress, log.address),
       Property(&EngineLog::getData, log.data),
-      Property(&EngineLog::getTopics, UnorderedElementsAreArray(log.topics))));
+      Property(&EngineLog::getTopics, ElementsAreArray(log.topics))));
 }
 
 inline std::vector<
@@ -125,10 +125,14 @@ logPtrMatchers(std::vector<LogData> const &logs) {
 }
 
 const Matcher<shared_model::interface::EngineReceipt const &> receiptIs(
-    Matcher<CommandIndexType> cmd_index, CallEngineCmd const &cmd) {
+    CommandIndexType cmd_index,
+    AccountIdType const &caller,
+    CallEngineCmd const &cmd) {
   using namespace testing;
   using namespace shared_model::interface;
   return AllOf(
+      Property(&EngineReceipt::getCommandIndex, cmd_index),
+      Property(&EngineReceipt::getCaller, caller),
       Property(&EngineReceipt::getPayloadType,
                cmd.created_address
                    ? EngineReceipt::PayloadType::kPayloadTypeContractAddress
@@ -140,7 +144,7 @@ const Matcher<shared_model::interface::EngineReceipt const &> receiptIs(
                    : std::optional<CallResult>{}),
       Property(&EngineReceipt::getContractAddress, cmd.created_address),
       Property(&EngineReceipt::getEngineLogs,
-               UnorderedElementsAreArray(logPtrMatchers(cmd.logs))));
+               ElementsAreArray(logPtrMatchers(cmd.logs))));
 }
 
 struct GetEngineReceiptsTest : public ExecutorTestBase {
@@ -195,6 +199,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   iroha::expected::Result<std::string, iroha::ametsuchi::TxExecutionError>
   createAndCommitTx(std::string tx_creator,
                     std::vector<CallEngineCmd> commands) {
+    last_tx_creator_ = tx_creator;
     auto tx_builder = TestTransactionBuilder{}.creatorAccountId(tx_creator);
     for (auto const &cmd : commands) {
       tx_builder = tx_builder.callEngine(
@@ -241,7 +246,8 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
     for (CommandIndexType cmd_idx = 0;
          cmd_idx < static_cast<CommandIndexType>(commands.size());
          ++cmd_idx) {
-      receipts_matchers.emplace_back(receiptIs(cmd_idx, commands[cmd_idx]));
+      receipts_matchers.emplace_back(
+          receiptIs(cmd_idx, last_tx_creator_, commands[cmd_idx]));
     }
     EXPECT_THAT(response, receiptsAre(ElementsAreArray(receipts_matchers)));
   }
@@ -255,6 +261,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   }
 
   std::optional<testing::Expectation> vm_call_expectation_;
+  std::string last_tx_creator_;
 };
 
 using GetEngineReceiptsBasicTest = BasicExecutorTest<GetEngineReceiptsTest>;
