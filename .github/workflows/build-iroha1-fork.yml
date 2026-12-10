@@ -259,7 +259,7 @@ jobs:
           ##  - git tag when tag is pushed
           ##  - schedule, see the docs
 
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository }}/iroha-builder
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Cache Docker layers
@@ -302,7 +302,7 @@ jobs:
       - name: Check if dockertaghash exists in remote registry
         id: dockertag_already
         run: |
-          image="ghcr.io/${{ github.repository }}:$dockertag"
+          image="ghcr.io/${{ github.repository }}/iroha-builder:$dockertag"
           echo "container=$image" >> "$GITHUB_OUTPUT"
           docker pull "$image"
     outputs:
@@ -1022,7 +1022,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_release ) }}
-    if: ${{ false && ( fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_release ).include[0] ) }}
+    if: ${{ fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_release ).include[0] }}
     env:
       IMAGE_NAME: iroha
     steps:
@@ -1139,7 +1139,7 @@ jobs:
             suffix=${{env._compiler_suffix}}${{env._debug_suffix}},onlatest=true
           #maybetodo flavor: prefix=${{ env.USES_PREFIX }}  ## In case creating repository hyperledger/iroha-burrow denied, Use tag prefix hyperledger/iroha:burrow-xxxx
 
-          images: ghcr.io/${{ github.repository }}${{ env._uses_suffix }}
+          images: ghcr.io/${{ github.repository }}/iroha${{ env._uses_suffix }}
       - name: Login to DockerHub
         if: ${{ env.DOCKERHUB_TOKEN != '' && env.DOCKERHUB_USERNAME != '' }}
         id: docker_login
@@ -1164,6 +1164,10 @@ jobs:
           path: /tmp/.buildx-cache
           key: ${{ runner.os }}-buildx-release-${{env.dockertag}}
           restore-keys: ${{ runner.os }}-buildx-release
+      ## Build without pushing so the image can be smoke-tested before any
+      ## tag is published. Both metas' tags are loaded onto the same image;
+      ## the actual push happens in the "Push images to registries" step
+      ## after the smoke test passes.
       - id: build_and_push
         name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -1173,7 +1177,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           context: docker/release/
-          push: ${{ steps.docker_login.outcome == 'success' }}
+          push: false
+          load: true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         id: build_and_push_ghcr
         name: Build and push to GHCR
@@ -1184,10 +1189,67 @@ jobs:
         with:
           cache-from: type=local,src=/tmp/.buildx-cache
           cache-to: type=local,dest=/tmp/.buildx-cache-new
-          push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
           tags: ${{ steps.meta_ghcr.outputs.tags }}
           labels: ${{ steps.meta_ghcr.outputs.labels }}
           context: docker/release/
+          push: false
+          load: true
+      - name: Smoke test runtime image
+        env:
+          DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          IMAGE="$(printf '%s\n' "$DOCKERHUB_TAGS" | sed -n '1p' | xargs)"
+          test -n "$IMAGE"
+          echo "Smoke-testing image: $IMAGE"
+          SMOKE_DIR="$RUNNER_TEMP/iroha-smoke"
+          mkdir -p "$SMOKE_DIR"
+          cp example/genesis.block example/node0.priv example/node0.pub "$SMOKE_DIR/"
+          cp packaging/dist/single-node-config.json "$SMOKE_DIR/config.docker"
+          docker run -d --name iroha-smoke \
+            -e KEY=node0 \
+            -p 127.0.0.1:50508:50508 \
+            -v "$SMOKE_DIR:/opt/iroha_data" \
+            "$IMAGE"
+          healthy=""
+          for i in $(seq 1 60); do
+            if curl -sf --max-time 5 http://127.0.0.1:50508/healthcheck \
+                 | grep -q '"status":true'; then
+              healthy=1
+              echo "Node reported healthy"
+              break
+            fi
+            sleep 5
+          done
+          docker logs iroha-smoke | tail -50 || true
+          docker rm -f iroha-smoke >/dev/null 2>&1 || true
+          test -n "$healthy"
+      - name: Push images to registries
+        env:
+          DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
+          GHCR_TAGS: ${{ steps.meta_ghcr.outputs.tags }}
+          PUSH_DOCKERHUB: ${{ steps.docker_login.outcome == 'success' }}
+          PUSH_GHCR: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        run: |
+          set -euo pipefail
+          push_tags() {
+            local tags="$1"
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              echo "Pushing $tag"
+              docker push "$tag"
+            done <<< "$tags"
+          }
+          if [ "$PUSH_DOCKERHUB" = "true" ]; then
+            push_tags "$DOCKERHUB_TAGS"
+          else
+            echo "::warning::DockerHub login unavailable - DockerHub tags not pushed"
+          fi
+          if [ "$PUSH_GHCR" = "true" ]; then
+            push_tags "$GHCR_TAGS"
+          else
+            echo "Fork pull request - GITHUB_TOKEN is read-only, GHCR tags not pushed"
+          fi
       - # Temp fix
         # https://github.com/docker/build-push-action/issues/252
         # https://github.com/moby/buildkit/issues/1896
@@ -1313,7 +1375,7 @@ jobs:
             suffix=${{env._compiler_suffix}}${{env._debug_suffix}},onlatest=true
           #maybetodo flavor: prefix=${{ env.USES_PREFIX }}  ## In case creating repository hyperledger/iroha-burrow denied, Use tag prefix hyperledger/iroha:burrow-xxxx
 
-          images: ghcr.io/${{ github.repository }}${{ env._uses_suffix }}
+          images: ghcr.io/${{ github.repository }}/iroha${{ env._uses_suffix }}
       - name: Login to DockerHub
         if: ${{ env.DOCKERHUB_TOKEN != '' && env.DOCKERHUB_USERNAME != '' }}
         id: docker_login
@@ -1338,6 +1400,10 @@ jobs:
           path: /tmp/.buildx-cache
           key: ${{ runner.os }}-buildx-release-${{env.dockertag}}
           restore-keys: ${{ runner.os }}-buildx-release
+      ## Build without pushing so the image can be smoke-tested before any
+      ## tag is published. Both metas' tags are loaded onto the same image;
+      ## the actual push happens in the "Push images to registries" step
+      ## after the smoke test passes.
       - id: build_and_push
         name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -1347,7 +1413,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           context: docker/release/
-          push: ${{ steps.docker_login.outcome == 'success' }}
+          push: false
+          load: true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         id: build_and_push_ghcr
         name: Build and push to GHCR
@@ -1358,10 +1425,67 @@ jobs:
         with:
           cache-from: type=local,src=/tmp/.buildx-cache
           cache-to: type=local,dest=/tmp/.buildx-cache-new
-          push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
           tags: ${{ steps.meta_ghcr.outputs.tags }}
           labels: ${{ steps.meta_ghcr.outputs.labels }}
           context: docker/release/
+          push: false
+          load: true
+      - name: Smoke test runtime image
+        env:
+          DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          IMAGE="$(printf '%s\n' "$DOCKERHUB_TAGS" | sed -n '1p' | xargs)"
+          test -n "$IMAGE"
+          echo "Smoke-testing image: $IMAGE"
+          SMOKE_DIR="$RUNNER_TEMP/iroha-smoke"
+          mkdir -p "$SMOKE_DIR"
+          cp example/genesis.block example/node0.priv example/node0.pub "$SMOKE_DIR/"
+          cp packaging/dist/single-node-config.json "$SMOKE_DIR/config.docker"
+          docker run -d --name iroha-smoke \
+            -e KEY=node0 \
+            -p 127.0.0.1:50508:50508 \
+            -v "$SMOKE_DIR:/opt/iroha_data" \
+            "$IMAGE"
+          healthy=""
+          for i in $(seq 1 60); do
+            if curl -sf --max-time 5 http://127.0.0.1:50508/healthcheck \
+                 | grep -q '"status":true'; then
+              healthy=1
+              echo "Node reported healthy"
+              break
+            fi
+            sleep 5
+          done
+          docker logs iroha-smoke | tail -50 || true
+          docker rm -f iroha-smoke >/dev/null 2>&1 || true
+          test -n "$healthy"
+      - name: Push images to registries
+        env:
+          DOCKERHUB_TAGS: ${{ steps.meta.outputs.tags }}
+          GHCR_TAGS: ${{ steps.meta_ghcr.outputs.tags }}
+          PUSH_DOCKERHUB: ${{ steps.docker_login.outcome == 'success' }}
+          PUSH_GHCR: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+        run: |
+          set -euo pipefail
+          push_tags() {
+            local tags="$1"
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              echo "Pushing $tag"
+              docker push "$tag"
+            done <<< "$tags"
+          }
+          if [ "$PUSH_DOCKERHUB" = "true" ]; then
+            push_tags "$DOCKERHUB_TAGS"
+          else
+            echo "::warning::DockerHub login unavailable - DockerHub tags not pushed"
+          fi
+          if [ "$PUSH_GHCR" = "true" ]; then
+            push_tags "$GHCR_TAGS"
+          else
+            echo "Fork pull request - GITHUB_TOKEN is read-only, GHCR tags not pushed"
+          fi
       - # Temp fix
         # https://github.com/docker/build-push-action/issues/252
         # https://github.com/moby/buildkit/issues/1896
@@ -1375,4 +1499,4 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_debug ) }}
-    if: ${{ false && ( fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_debug ).include[0] ) }}
+    if: ${{ fromJSON( needs.generate_matrixes.outputs.matrix_dockerimage_debug ).include[0] }}
