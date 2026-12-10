@@ -259,7 +259,10 @@ namespace iroha_cli {
       auto res = handleParse<std::shared_ptr<TxCommandApplier>>(
           this, line, command_handlers_, command_params_map_);
 
-      if (not res) {
+      // Parsers signal failure with a null shared_ptr, which still
+      // produces an engaged optional - reject it here before it is
+      // queued and dereferenced later.
+      if (not res || not res.value()) {
         // Continue parsing
         return true;
       }
@@ -378,7 +381,12 @@ namespace iroha_cli {
       auto permission = params[1];
       auto grantable = parseGrantablePermission(permission);
       if (not grantable) {
-        std::cout << "Unknown permission '" << permission << "'" << std::endl;
+        std::cout << "Unknown permission '" << permission
+                  << "'. Accepted permissions:";
+        for (const auto &accepted : grantablePermissions()) {
+          std::cout << ' ' << accepted.first;
+        }
+        std::cout << std::endl;
         return nullptr;
       }
       return makeApplier([account_id, permission = *grantable](
@@ -394,7 +402,12 @@ namespace iroha_cli {
       auto permission = params[1];
       auto grantable = parseGrantablePermission(permission);
       if (not grantable) {
-        std::cout << "Unknown permission '" << permission << "'" << std::endl;
+        std::cout << "Unknown permission '" << permission
+                  << "'. Accepted permissions:";
+        for (const auto &accepted : grantablePermissions()) {
+          std::cout << ' ' << accepted.first;
+        }
+        std::cout << std::endl;
         return nullptr;
       }
       return makeApplier([account_id, permission = *grantable](
@@ -577,21 +590,13 @@ namespace iroha_cli {
 
     bool InteractiveTransactionCli::parseSaveFile(
         std::vector<std::string> params) {
-      auto path = params[0];
-      std::ofstream output_file(path);
-      if (not output_file) {
-        std::cout << "Wrong path" << std::endl;
-        // Continue parsing
-        return true;
-      }
-
       // Forming a transaction
       auto tx = buildTransaction();
 
-      // clear commands so that we can start creating new tx
-      commands_.clear();
-
-      // Convert proto transaction back to the model one for JSON output
+      // Convert proto transaction back to the model one and serialize it
+      // BEFORE opening the destination file (ofstream truncates it) and
+      // before clearing the command queue - a failed conversion must not
+      // destroy either.
       auto model_tx =
           iroha::model::converters::PbTransactionFactory::deserialize(tx);
       if (not model_tx) {
@@ -603,7 +608,20 @@ namespace iroha_cli {
       auto json_doc = json_factory.serialize(*model_tx);
       auto json_string =
           iroha::model::converters::jsonToString(json_doc);
+
+      auto path = params[0];
+      std::ofstream output_file(path);
+      if (not output_file) {
+        std::cout << "Wrong path" << std::endl;
+        // Continue parsing
+        return true;
+      }
+
       output_file << json_string;
+
+      // clear commands so that we can start creating new tx
+      commands_.clear();
+
       std::cout << "Successfully saved!" << std::endl;
       printEnd();
       // Stop parsing

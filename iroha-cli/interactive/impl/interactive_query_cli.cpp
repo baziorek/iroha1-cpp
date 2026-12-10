@@ -157,7 +157,9 @@ namespace iroha_cli {
 
       auto res = handleParse<std::shared_ptr<iroha_lib::Query>>(
           this, line, query_handlers_, query_params_map_);
-      if (not res) {
+      // Parsers signal failure with a null shared_ptr inside an engaged
+      // optional - reject it before assigning query_.
+      if (not res || not res.value()) {
         // Continue parsing
         return true;
       }
@@ -204,14 +206,21 @@ namespace iroha_cli {
     InteractiveQueryCli::parseGetTransactions(QueryParams params) {
       // Parser definition: hash1 hash2 ...
       // NOTE: lib QueryGenerator expects raw (non-hex) hash strings and
-      // hex-encodes them itself.
+      // hex-encodes them itself. A transaction hash is 32 bytes, so each
+      // argument must be exactly 64 hex characters - reject invalid input
+      // here instead of silently dropping it from the query.
       std::vector<std::string> tx_hashes;
-      std::for_each(
-          params.begin(), params.end(), [&tx_hashes](auto const &hex_hash) {
-            if (auto raw = iroha::hexstringToBytestring(hex_hash)) {
-              tx_hashes.push_back(*raw);
-            }
-          });
+      for (auto const &hex_hash : params) {
+        if (auto raw = iroha::hexstringToBytestring(hex_hash);
+            raw && raw->size() == 32) {
+          tx_hashes.push_back(*raw);
+        } else {
+          std::cout << "Invalid transaction hash '" << hex_hash
+                    << "' - expected 64 hexadecimal characters"
+                    << std::endl;
+          return nullptr;
+        }
+      }
       auto query = makeQuery();
       query->getTransactions(creator_, tx_hashes);
       return query;
@@ -282,15 +291,10 @@ namespace iroha_cli {
     bool InteractiveQueryCli::parseSaveFile(QueryParams params) {
       const auto signed_query = query_->signAndAddSignature();
 
-      auto path = params[0];
-      std::ofstream output_file(path);
-      if (not output_file) {
-        std::cout << "Cannot create file" << std::endl;
-        // Continue parsing
-        return true;
-      }
-
-      // Convert proto query back to the model one for JSON output
+      // Convert proto query back to the model one and serialize it
+      // BEFORE touching the destination file - opening the ofstream
+      // truncates an existing file, so a failed conversion must not
+      // reach that point.
       auto model_query =
           iroha::model::converters::PbQueryFactory(pb_qry_factory_log_)
               .deserialize(signed_query);
@@ -302,6 +306,15 @@ namespace iroha_cli {
       iroha::model::converters::JsonQueryFactory json_factory(
           json_qry_factory_log_);
       auto json_string = json_factory.serialize(*model_query);
+
+      auto path = params[0];
+      std::ofstream output_file(path);
+      if (not output_file) {
+        std::cout << "Cannot create file" << std::endl;
+        // Continue parsing
+        return true;
+      }
+
       output_file << json_string;
       std::cout << "Successfully saved!" << std::endl;
       printEnd();
