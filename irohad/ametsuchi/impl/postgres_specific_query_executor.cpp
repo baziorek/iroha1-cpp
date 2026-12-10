@@ -333,21 +333,27 @@ namespace iroha {
     iroha::expected::Result<void, std::string>
     PostgresSpecificQueryExecutor::forEachFetchedBlock(
         const IndexMap &index, Extract &&extract) {
-      std::vector<shared_model::interface::types::HeightType> heights;
-      heights.reserve(index.size());
-      for (auto const &entry : index) {
-        heights.push_back(entry.first);
-      }
-      auto blocks = block_store_.fetchBlocks(heights);
-      for (auto const &entry : index) {
-        auto it = blocks.find(entry.first);
-        if (it == blocks.end()) {
-          return iroha::expected::makeError(
-              std::format("Failed to retrieve block with id {}", entry.first));
+      // Chunk the fetch so a large history range does not retain every
+      // decoded block in memory at once; index order is preserved.
+      for (auto chunk_begin = index.begin(); chunk_begin != index.end();) {
+        std::vector<shared_model::interface::types::HeightType> heights;
+        std::vector<typename IndexMap::const_iterator> entries;
+        for (size_t i = 0; i < kBlockFetchBatchSize && chunk_begin != index.end();
+             ++i, ++chunk_begin) {
+          heights.push_back(chunk_begin->first);
+          entries.push_back(chunk_begin);
         }
-        if (auto e = iroha::expected::resultToOptionalError(
-                extract(*it->second, entry))) {
-          return iroha::expected::makeError(e.value());
+        auto blocks = block_store_.fetchBlocks(heights);
+        for (auto const &entry_it : entries) {
+          auto it = blocks.find(entry_it->first);
+          if (it == blocks.end()) {
+            return iroha::expected::makeError(std::format(
+                "Failed to retrieve block with id {}", entry_it->first));
+          }
+          if (auto e = iroha::expected::resultToOptionalError(
+                  extract(*it->second, *entry_it))) {
+            return iroha::expected::makeError(e.value());
+          }
         }
       }
       return {};
