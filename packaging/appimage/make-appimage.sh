@@ -55,11 +55,16 @@ EOF
 
 cp "$repo_root/docs/image_assets/iroha_logo.png" "$appdir/iroha.png"
 
-## appimagetool: allow override, otherwise download continuous build
+## appimagetool: allow override, otherwise download the pinned release.
+## The continuous asset is a moving target, so a reviewed version is
+## pinned and its sha256 verified before the binary is executed.
 if test -z "${APPIMAGETOOL:-}" ;then
+   readonly APPIMAGETOOL_VERSION=1.9.1
+   readonly APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
    APPIMAGETOOL=$appdir_root/appimagetool
    curl -fL -o "$APPIMAGETOOL" \
-      https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+      "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+   echo "${APPIMAGETOOL_SHA256}  ${APPIMAGETOOL}" | sha256sum -c -
    chmod +x "$APPIMAGETOOL"
 fi
 

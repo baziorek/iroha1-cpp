@@ -46,6 +46,8 @@ namespace iroha::ametsuchi {
     boost::optional<std::shared_ptr<const iroha::LedgerState>> getLedgerState()
         const;
 
+    std::optional<iroha::TopBlockInfo> getTopBlockInfo() const override;
+
     expected::Result<CommitResult, std::string> commit(
         BlockStorage &block_storage)
         && override;

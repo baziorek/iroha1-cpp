@@ -2,6 +2,8 @@
 
 #include "transaction.pb.h"
 #include <endpoint.pb.h>
+#include <stdexcept>
+#include <vector>
 #include "cryptography/ed25519_sha3_impl/internal/sha3_hash.hpp"
 
 
@@ -21,8 +23,10 @@ public:
 
     // Sets batch meta (type + reduced hashes of all txs) on every
     // transaction. Must be called before signing - the meta is part of
-    // the signed payload.
-    TxList batch(std::vector<Transaction>& transactions, bool atomic = true)
+    // the signed payload, so already-signed transactions are rejected
+    // and the input transactions are left unmodified.
+    TxList batch(const std::vector<Transaction>& transactions,
+                 bool atomic = true)
     {
         TxList tx_list;
 
@@ -34,9 +38,15 @@ public:
                     .to_hexstring();
         }
 
-        for (auto& tx : transactions) {
-            tx.mutable_payload()->mutable_batch()->CopyFrom(meta);
-            *tx_list.add_transactions() = tx;
+        for (const auto& tx : transactions) {
+            if (tx.signatures_size() > 0) {
+                throw std::invalid_argument(
+                        "TxBatch::batch must be called before signing: "
+                        "batch meta is part of the signed payload");
+            }
+            auto* batched_tx = tx_list.add_transactions();
+            batched_tx->CopyFrom(tx);
+            batched_tx->mutable_payload()->mutable_batch()->CopyFrom(meta);
         }
         return tx_list;
     }

@@ -16,7 +16,17 @@ else()
 
   message(STATUS "[package-${arch}] linux-deb standalone will be packaged.")
 
-  set(CPACK_DEBIAN_PACKAGE_NAME          iroha  )
+  ## Feature variants get distinct package identities so their packages
+  ## can coexist in one repository without overwriting each other:
+  ## normal -> iroha, burrow -> iroha-burrow, ursa -> iroha-ursa.
+  ## (Component suffixes are appended by CPack: iroha-burrow-irohad, ...)
+  if(USE_BURROW)
+    set(CPACK_DEBIAN_PACKAGE_NAME          iroha-burrow)
+  elseif(USE_LIBURSA)
+    set(CPACK_DEBIAN_PACKAGE_NAME          iroha-ursa)
+  else()
+    set(CPACK_DEBIAN_PACKAGE_NAME          iroha)
+  endif()
   set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE  ${arch})  # dpkg --print-architecture
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS       ON)
   set(CPACK_DEBIAN_PACKAGE_GENERATE_SHLIBS ON)

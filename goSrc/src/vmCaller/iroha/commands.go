@@ -628,6 +628,19 @@ func MakeQueryPayloadMeta() pb.QueryPayloadMeta {
 // sanitizeProtoStrings strips trailing NUL bytes that Burrow's ABI decoder may
 // leave in string arguments (e.g. EVMString.unpack reads past the data length).
 // Iroha identifiers, keys and amounts never legitimately end with NUL.
+//
+// Fields listed in isUserDataFieldName carry opaque user content - account
+// detail keys/values, CAS old_value, free-text descriptions. A trailing NUL
+// there is legitimate data, not decoder padding, and must be preserved
+// byte-for-byte (a stripped old_value would silently change CAS semantics).
+func isUserDataFieldName(name protoreflect.Name) bool {
+	switch name {
+	case "key", "value", "old_value", "description":
+		return true
+	}
+	return false
+}
+
 func sanitizeProtoStrings(m protoreflect.Message) {
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
 		switch {
@@ -637,10 +650,18 @@ func sanitizeProtoStrings(m protoreflect.Message) {
 				for i := 0; i < list.Len(); i++ {
 					sanitizeProtoStrings(list.Get(i).Message())
 				}
+			} else if fd.Kind() == protoreflect.StringKind && !isUserDataFieldName(fd.Name()) {
+				list := v.List()
+				for i := 0; i < list.Len(); i++ {
+					s := list.Get(i).String()
+					if strings.HasSuffix(s, "\x00") {
+						list.Set(i, protoreflect.ValueOfString(strings.TrimRight(s, "\x00")))
+					}
+				}
 			}
 		case fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind:
 			sanitizeProtoStrings(v.Message())
-		case fd.Kind() == protoreflect.StringKind:
+		case fd.Kind() == protoreflect.StringKind && !isUserDataFieldName(fd.Name()):
 			s := v.String()
 			if strings.HasSuffix(s, "\x00") {
 				m.Set(fd, protoreflect.ValueOfString(strings.TrimRight(s, "\x00")))

@@ -196,11 +196,11 @@ class TxBatchModelTest : public ::testing::Test {
  protected:
   void SetUp() override { keypair_ = generateRandomKeypair(); }
 
-  Transaction makeSignedTx(const std::string& creator, int seed) {
+  Transaction makeUnsignedTx(const std::string& creator, int seed) {
     Tx tx(creator, keypair_, 1000 + seed, 1);
     tx.transferAsset(creator, "bob@test", "coin#test", "tip",
                      std::to_string(seed));
-    return tx.signAndAddSignature();
+    return tx.getTransaction();
   }
 
   iroha::keypair_t keypair_;
@@ -208,12 +208,14 @@ class TxBatchModelTest : public ::testing::Test {
 
 TEST_F(TxBatchModelTest, AtomicBatchSetsMetaOnEveryTx) {
   std::vector<Transaction> txs{
-      makeSignedTx(kAccountId, 1), makeSignedTx(kAccountId, 2)};
+      makeUnsignedTx(kAccountId, 1), makeUnsignedTx(kAccountId, 2)};
 
   TxBatch batch;
   const auto tx_list = batch.batch(txs, /*atomic=*/true);
 
   ASSERT_EQ(tx_list.transactions_size(), 2);
+  for (const auto &tx : txs)
+    EXPECT_FALSE(tx.payload().has_batch());
   for (const auto &tx : tx_list.transactions()) {
     ASSERT_TRUE(tx.payload().has_batch());
     EXPECT_EQ(tx.payload().batch().type(),
@@ -224,7 +226,7 @@ TEST_F(TxBatchModelTest, AtomicBatchSetsMetaOnEveryTx) {
 
 TEST_F(TxBatchModelTest, ReducedHashesMatchTransactionContents) {
   std::vector<Transaction> txs{
-      makeSignedTx(kAccountId, 1), makeSignedTx(kAccountId, 2)};
+      makeUnsignedTx(kAccountId, 1), makeUnsignedTx(kAccountId, 2)};
 
   TxBatch batch;
   const auto tx_list = batch.batch(txs, /*atomic=*/true);
@@ -242,7 +244,7 @@ TEST_F(TxBatchModelTest, ReducedHashesMatchTransactionContents) {
 }
 
 TEST_F(TxBatchModelTest, OrderedBatchSetsOrderedMetaType) {
-  std::vector<Transaction> txs{makeSignedTx(kAccountId, 1)};
+  std::vector<Transaction> txs{makeUnsignedTx(kAccountId, 1)};
 
   TxBatch batch;
   const auto tx_list = batch.batch(txs, /*atomic=*/false);
@@ -251,6 +253,12 @@ TEST_F(TxBatchModelTest, OrderedBatchSetsOrderedMetaType) {
   ASSERT_TRUE(tx_list.transactions(0).payload().has_batch());
   EXPECT_EQ(tx_list.transactions(0).payload().batch().type(),
             Transaction_Payload_BatchMeta_BatchType_ORDERED);
+}
+
+TEST_F(TxBatchModelTest, RejectsAlreadySignedTransaction) {
+  auto tx = makeUnsignedTx(kAccountId, 1);
+  addSignature(tx, keypair_);
+  EXPECT_THROW(TxBatch{}.batch({tx}), std::invalid_argument);
 }
 
 }  // namespace

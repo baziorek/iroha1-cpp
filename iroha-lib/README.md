@@ -181,19 +181,14 @@ iroha_lib::Tx(
 
 You can send transactions in batches. To create a batch, you need a list of defined transactions. The batch will only work if all the transactions in it pass validation. If at least one transaction doesn't pass validation, the whole batch is rejected.
 
-Below is an example of creating a batch for two transactions:
+Pass unsigned transactions to `batch()`. It returns copies with batch metadata;
+sign those copies, not the original transactions:
 
 ``` c++
-iroha_lib::TxBatch tx_batch;
-
-std::vector<iroha::protocol::Transaction> transactions({tx_a, tx_b});
-
-iroha_lib::GrpcClient(
-	peer_ip,
-	torii_port)
-	.send(
-		tx_batch
-	.batch(transactions));
+auto batch = iroha_lib::TxBatch{}.batch({tx_a, tx_b});
+addSignature(*batch.mutable_transactions(0), keypair_a);
+addSignature(*batch.mutable_transactions(1), keypair_b);
+iroha_lib::GrpcClient(peer_ip, torii_port).send(batch);
 ```
 
 

@@ -5,6 +5,7 @@
 
 #include "ametsuchi/impl/storage_base.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -116,15 +117,23 @@ namespace iroha::ametsuchi {
     for (auto height = old_height + 1; height <= new_height; ++height) {
       heights.push_back(height);
     }
-    // batch-fetch committed blocks: on Postgres this is a single query
-    // instead of one storage round-trip per block
-    auto blocks = blockStore()->fetchBlocks(heights);
-    for (auto height : heights) {
-      auto it = blocks.find(height);
-      if (it == blocks.end()) {
-        return std::format("Failed to fetch block {}", height);
+    // Fetch and deliver committed blocks in bounded batches: catch-up
+    // can commit ~1000 blocks at once and retaining the whole decoded
+    // batch would multiply peak memory by the range size.
+    for (size_t begin = 0; begin < heights.size();
+         begin += kBlockFetchBatchSize) {
+      const auto end =
+          std::min(begin + kBlockFetchBatchSize, heights.size());
+      std::vector<shared_model::interface::types::HeightType> batch(
+          heights.begin() + begin, heights.begin() + end);
+      auto blocks = blockStore()->fetchBlocks(batch);
+      for (auto height : batch) {
+        auto it = blocks.find(height);
+        if (it == blocks.end()) {
+          return std::format("Failed to fetch block {}", height);
+        }
+        callback_(std::move(it->second));
       }
-      callback_(std::move(it->second));
     }
     return expected::makeValue(std::move(result.ledger_state));
   }

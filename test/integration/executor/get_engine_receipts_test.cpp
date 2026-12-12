@@ -110,7 +110,7 @@ logPtrIs(LogData const &log) {
   return Pointee(AllOf(
       Property(&EngineLog::getAddress, log.address),
       Property(&EngineLog::getData, log.data),
-      Property(&EngineLog::getTopics, UnorderedElementsAreArray(log.topics))));
+      Property(&EngineLog::getTopics, ElementsAreArray(log.topics))));
 }
 
 inline std::vector<
@@ -125,10 +125,14 @@ logPtrMatchers(std::vector<LogData> const &logs) {
 }
 
 const Matcher<shared_model::interface::EngineReceipt const &> receiptIs(
-    Matcher<CommandIndexType> cmd_index, CallEngineCmd const &cmd) {
+    CommandIndexType cmd_index,
+    AccountIdType const &caller,
+    CallEngineCmd const &cmd) {
   using namespace testing;
   using namespace shared_model::interface;
   return AllOf(
+      Property(&EngineReceipt::getCommandIndex, cmd_index),
+      Property(&EngineReceipt::getCaller, caller),
       Property(&EngineReceipt::getPayloadType,
                cmd.created_address
                    ? EngineReceipt::PayloadType::kPayloadTypeContractAddress
@@ -140,7 +144,7 @@ const Matcher<shared_model::interface::EngineReceipt const &> receiptIs(
                    : std::optional<CallResult>{}),
       Property(&EngineReceipt::getContractAddress, cmd.created_address),
       Property(&EngineReceipt::getEngineLogs,
-               UnorderedElementsAreArray(logPtrMatchers(cmd.logs))));
+               ElementsAreArray(logPtrMatchers(cmd.logs))));
 }
 
 struct GetEngineReceiptsTest : public ExecutorTestBase {
@@ -181,20 +185,17 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   }
 
   void commitTx(shared_model::proto::Transaction tx) {
+    auto &backend = getBackendParam();
     const auto block =
-        TestBlockBuilder()
-            .transactions(std::vector<shared_model::proto::Transaction>{tx})
-            .height(1)
-            .prevHash(shared_model::crypto::Hash{"prev_hash"})
-            .createdTime(iroha::time::now())
-            .build();
-    const auto block_indexer = getBackendParam().getBlockIndexer();
-    block_indexer->index(block);
+        createBlock({std::move(tx)}, backend.block_storage_.size() + 1);
+    ASSERT_TRUE(backend.block_storage_.insert(block));
+    backend.getBlockIndexer()->index(*block);
   }
 
   iroha::expected::Result<std::string, iroha::ametsuchi::TxExecutionError>
   createAndCommitTx(std::string tx_creator,
                     std::vector<CallEngineCmd> commands) {
+    last_tx_creator_ = tx_creator;
     auto tx_builder = TestTransactionBuilder{}.creatorAccountId(tx_creator);
     for (auto const &cmd : commands) {
       tx_builder = tx_builder.callEngine(
@@ -241,7 +242,8 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
     for (CommandIndexType cmd_idx = 0;
          cmd_idx < static_cast<CommandIndexType>(commands.size());
          ++cmd_idx) {
-      receipts_matchers.emplace_back(receiptIs(cmd_idx, commands[cmd_idx]));
+      receipts_matchers.emplace_back(
+          receiptIs(cmd_idx, last_tx_creator_, commands[cmd_idx]));
     }
     EXPECT_THAT(response, receiptsAre(ElementsAreArray(receipts_matchers)));
   }
@@ -255,6 +257,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   }
 
   std::optional<testing::Expectation> vm_call_expectation_;
+  std::string last_tx_creator_;
 };
 
 using GetEngineReceiptsBasicTest = BasicExecutorTest<GetEngineReceiptsTest>;
@@ -265,7 +268,19 @@ using GetEngineReceiptsBasicTest = BasicExecutorTest<GetEngineReceiptsTest>;
  * @then there is an EngineReceiptsResponse reporting no receipts
  */
 TEST_P(GetEngineReceiptsBasicTest, NoSuchTx) {
-  checkReceiptsForTx(kAdminId, "no such hash", {});
+  checkReceiptsForTx(kAdminId, std::string(64, '0'), {});
+}
+
+TEST_P(GetEngineReceiptsBasicTest, RejectedTxHasNoReceipts) {
+  const auto hash = shared_model::crypto::Hash::fromHexString(std::string(64, '1'));
+  const auto block = TestBlockBuilder()
+                         .height(1)
+                         .rejectedTransactions(std::vector{hash})
+                         .build();
+  auto &backend = getBackendParam();
+  ASSERT_TRUE(backend.block_storage_.insert(clone(block)));
+  backend.getBlockIndexer()->index(block);
+  checkReceiptsForTx(kAdminId, hash.hex(), {});
 }
 
 /**
@@ -337,6 +352,11 @@ TEST_P(GetEngineReceiptsPermissionTest, QueryPermissionTest) {
            kAddress3, kData3, {kTopic3_1, kTopic3_2, kTopic3_3, kTopic3_4}}});
 
   std::string tx_hash = createAndCommitTx(kUserId, {cmd1, cmd2}).assumeValue();
+  checkResponse<shared_model::interface::EngineReceiptsResponse>(
+      getEngineReceipts(tx_hash, getSpectator()),
+      [&](const auto &response) {
+        checkReceiptsResult(response, {cmd1, cmd2});
+      });
 }
 
 INSTANTIATE_TEST_SUITE_P(
