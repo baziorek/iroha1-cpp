@@ -1571,6 +1571,8 @@ namespace iroha {
         const shared_model::interface::GetEngineReceipts &q,
         const shared_model::interface::types::AccountIdType &creator_id,
         const shared_model::interface::types::HashType &query_hash) {
+      // The append-only topics table has no ordinal; ctid approximates
+      // insertion order. A colon in a SQL comment is parsed as a SOCI bind.
       auto cmd = std::format(
           R"(
             with
@@ -1597,10 +1599,6 @@ namespace iroha {
               left join burrow_tx_logs on engine_calls.call_id = burrow_tx_logs.call_id
               left join burrow_tx_logs_topics on burrow_tx_logs.log_idx = burrow_tx_logs_topics.log_idx
               right outer join has_perms on true
-            -- Canonical ordering shared with the RocksDB backend:
-            -- receipts by command index, logs by log_idx and topics in
-            -- insertion order (the topics table has no position column,
-            -- so ctid approximates it for this append-only table).
             order by engine_calls.cmd_index asc,
                      burrow_tx_logs.log_idx asc,
                      burrow_tx_logs_topics.ctid asc

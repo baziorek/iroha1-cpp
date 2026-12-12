@@ -1006,15 +1006,16 @@ operator()(
   // (kGetAllEngineReceipts or kRoot) - the same rule the PostgreSQL
   // backend applies through its has_perms column.
   std::optional<shared_model::interface::types::AccountIdType> tx_creator;
+  const auto tx_hash = shared_model::crypto::Hash::fromHexString(query.txHash());
   if (auto result =
           forTransactionStatus<kDbOperation::kGet, kDbEntry::kCanExist>(
-              common, shared_model::crypto::Hash{query.txHash()});
+              common, tx_hash);
       expected::hasError(result)) {
     return makeError<QueryExecutorResult>(
         ErrorCodes::kGetReceipts,
         "GetEngineReceipts failed: {}",
         result.assumeError().description);
-  } else if (result.assumeValue()) {
+  } else if (result.assumeValue() && result.assumeValue()->starts_with("T#")) {
     auto const &[tx_status, tx_height_str, tx_index_str, tx_ts] =
         staticSplitId<4ull>(*result.assumeValue(), "#");
     uint64_t tx_height = 0;
@@ -1198,7 +1199,7 @@ operator()(
       },
       RocksDBPort::ColumnFamilyType::kWsv,
       fmtstrings::kPathEngineCallIds,
-      query.txHash());
+      tx_hash.hex());
   RDB_ERROR_CHECK(canExist(status, [&] {
     return std::format("PathEngineCallsIds enumeration failed: {}",
                        query.txHash());
