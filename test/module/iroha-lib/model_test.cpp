@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "cryptography/ed25519_sha3_impl/internal/sha3_hash.hpp"
+#include "cryptography/crypto_provider/crypto_verifier.hpp"
+#include "cryptography/blob.hpp"
 #include "model/Query.hpp"
 #include "model/Tx.hpp"
 #include "model/TxBatch.hpp"
@@ -259,6 +261,25 @@ TEST_F(TxBatchModelTest, RejectsAlreadySignedTransaction) {
   auto tx = makeUnsignedTx(kAccountId, 1);
   addSignature(tx, keypair_);
   EXPECT_THROW(TxBatch{}.batch({tx}), std::invalid_argument);
+}
+
+TEST_F(TxBatchModelTest, SignaturesCoverTheReturnedBatchMetadata) {
+  auto list = TxBatch{}.batch({makeUnsignedTx(kAccountId, 1),
+                               makeUnsignedTx(kAccountId, 2)});
+  for (auto &tx : *list.mutable_transactions()) {
+    addSignature(tx, keypair_);
+    const auto &sig = tx.signatures(0);
+    auto verify = [&] {
+      using namespace shared_model::interface::types;
+      return shared_model::crypto::CryptoVerifier::verify(
+          SignedHexStringView{sig.signature()},
+          shared_model::crypto::Blob{tx.payload().SerializeAsString()},
+          PublicKeyHexStringView{sig.public_key()});
+    };
+    ASSERT_TRUE(iroha::expected::hasValue(verify()));
+    tx.mutable_payload()->clear_batch();
+    EXPECT_TRUE(iroha::expected::hasError(verify()));
+  }
 }
 
 }  // namespace

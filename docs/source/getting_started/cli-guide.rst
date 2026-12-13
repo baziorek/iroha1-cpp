@@ -186,6 +186,11 @@ shell:
             -peer_ip 127.0.0.1 -torii_port 50051 \
             -json_transaction tx.json -interactive=false
 
+Interactive ``save`` writes signed protobuf JSON. Pass the file directly to
+``-json_transaction`` or ``-json_query``: the client submits its signed
+payload without converting it through the old model. Older flat CLI JSON
+files are still accepted.
+
 When the node's Torii endpoint has TLS enabled (see
 :doc:`../configure/torii-tls`), point ``-tls_root_cert`` at the PEM
 certificate of the node — the same flag is honoured by the interactive
