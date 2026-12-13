@@ -18,6 +18,7 @@
 #include "backend/protobuf/proto_query_response_factory.hpp"
 #include "common/result.hpp"
 #include "framework/config_helper.hpp"
+#include "framework/result_gtest_checkers.hpp"
 #include "framework/test_logger.hpp"
 #include "logger/logger_manager.hpp"
 #include "main/impl/pg_connection_init.hpp"
@@ -167,4 +168,27 @@ TEST_F(StorageInitTest, CreateStorageWithInvalidPgOpt) {
 
   pool.match([](const auto &) { FAIL() << "storage created, but should not"; },
              [](const auto &) { SUCCEED(); });
+}
+
+TEST_F(StorageInitTest, LegacyTopicPositionsSurviveHeapReorderingAndRestart) {
+  const PostgresOptions options(pgopt_, dbname_, storage_log_manager_->getLogger());
+  auto initialized = PgConnectionInit::init(
+      iroha::StartupWsvDataPolicy::kDrop, options, storage_log_manager_);
+  IROHA_ASSERT_RESULT_VALUE(initialized);
+  auto &pool = *initialized.assumeValue();
+  soci::session sql(*soci::factory_postgresql(), pgopt_);
+  sql << "ALTER TABLE burrow_tx_logs_topics DROP COLUMN topic_index";
+  sql << "INSERT INTO burrow_tx_logs(log_idx) VALUES (9)";
+  sql << "INSERT INTO burrow_tx_logs_topics(log_idx, topic) "
+         "VALUES (9,'ff'), (9,'ff'), (9,'aa')";
+  IROHA_ASSERT_RESULT_VALUE(PgConnectionInit::ensureBurrowTopicOrder(pool));
+  sql << "CREATE INDEX reverse_positions ON burrow_tx_logs_topics(topic_index DESC)";
+  sql << "CLUSTER burrow_tx_logs_topics USING reverse_positions";
+  IROHA_ASSERT_RESULT_VALUE(PgConnectionInit::ensureBurrowTopicOrder(pool));
+  std::string physical, logical;
+  sql << "SELECT string_agg(topic, ',' ORDER BY ctid), "
+         "string_agg(topic, ',' ORDER BY topic_index) FROM burrow_tx_logs_topics",
+      soci::into(physical), soci::into(logical);
+  EXPECT_EQ(physical, "aa,ff,ff");
+  EXPECT_EQ(logical, "ff,ff,aa");
 }

@@ -93,6 +93,17 @@ PostgreSQL and RocksDB, including when reading older PostgreSQL records.
 Contracts that use the JSON bytes returned by Burrow's ``getEngineReceipts``
 must run on a network where all validating nodes use this representation.
 
+On PostgreSQL each new topic has a stored position within its log. On first
+startup with an older PostgreSQL WSV, the node records the topic order that the
+previous implementation could observe (physical row order within each log).
+The migration is transactional; stop old writers first and retain a backup.
+Subsequent table rewrites do not change the recorded order or discard repeated
+topics. If an old database was already physically reordered, its original
+emission order cannot be recovered from those rows alone: verify against a
+replay of the canonical blocks on a copy before deploying receipt-dependent
+contracts. The read-only WSV checker refuses to certify legacy multi-topic
+logs without positions; it does not migrate the database being checked.
+
 Request Schema
 --------------
 

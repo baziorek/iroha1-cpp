@@ -154,6 +154,24 @@ test_partial_engine_schema()(
     grep -F 'postgres WSV read incomplete' partial.log
 )
 
+test_legacy_topic_order_DESCRIPTION="Physical row order is not proof of topic order in an unmigrated WSV."
+test_legacy_topic_order()(
+    set -euo pipefail
+    psql_with_params <<'END'
+BEGIN;
+ALTER TABLE burrow_tx_logs_topics RENAME TO saved_positioned_topics;
+CREATE TABLE burrow_tx_logs_topics (log_idx integer, topic text);
+INSERT INTO burrow_tx_logs_topics VALUES (9, 'bb'), (9, 'aa');
+COMMIT;
+END
+    trap 'psql_with_params <<< "BEGIN; DROP TABLE burrow_tx_logs_topics; ALTER TABLE saved_positioned_topics RENAME TO burrow_tx_logs_topics; COMMIT;"' EXIT
+    if "$iroha_wsv_diff" -pg_opt "$PG_OPT" -rocksdb_path "$ROCKSDB_PATH" >legacy-order.log 2>&1; then
+        echo "Certified ambiguous legacy topics" >&2
+        exit 1
+    fi
+    grep -F 'Missing or ambiguous Burrow topic position' legacy-order.log
+)
+
 ## Run all tests, i.e. functions whose name begins with 'test', order of declaration is important
 ## Take all functions whose names begin with 'test' in order of declaration
 ALL_TESTS=($(sed -nE 's,^ *(test.*)\(\).*,\1,p' $0 | grep -Ff <(declare -F | sed -nE 's,^declare -f (test.*),\1,p')))  #($(declare -F | sed -nE 's,declare -f (test.*),\1,p'))

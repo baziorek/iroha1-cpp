@@ -1107,7 +1107,8 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
     size_t ordinal = 0;
     for (auto const &[ix, log_idx, address, data] : logs) {
       auto const prefix = call_it->second + "|" + std::to_string(ordinal++);
-      log_logical[log_idx] = prefix;
+      if (!log_logical.emplace(log_idx, prefix).second)
+        engine_incomplete = true;
       engine_entries.insert("log|" + prefix + "|" + address + "|" + data);
     }
   }
@@ -1120,6 +1121,8 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
     std::sort(topics.begin(), topics.end(), by_ix);
     size_t ordinal = 0;
     for (auto const &[ix, topic] : topics) {
+      if (ix != ordinal)
+        engine_incomplete = true;
       engine_entries.insert("topic|" + log_it->second + "|"
                             + std::to_string(ordinal++) + "|" + topic);
     }
@@ -1347,17 +1350,27 @@ bool Wsv::from_postgres(soci::session &sql) {
       }
     }
 
-    // topics: the table has no position column; ctid approximates
-    // insertion (emission) order within each log
-    rs = (sql.prepare
-          << "SELECT log_idx, topic FROM burrow_tx_logs_topics "
-             "ORDER BY log_idx, ctid");
+    int has_positions = 0;
+    sql << "SELECT count(*) FROM information_schema.columns "
+           "WHERE table_name='burrow_tx_logs_topics' AND table_schema=current_schema() "
+           "AND column_name='topic_index'", into(has_positions);
+    // On a legacy snapshot at most one topic per log has provable order.
+    const std::string topic_query =
+        std::string("SELECT log_idx, topic, ") + (has_positions ? "topic_index" : "0")
+        + " FROM burrow_tx_logs_topics ORDER BY 1, 3";
+    rs = (sql.prepare << topic_query);
     std::map<long long, std::vector<std::string>> topics_by_log;
     for (auto &r : rs) {
       long long log_idx;
       std::string topic;
-      r >> log_idx >> topic;
-      topics_by_log[log_idx].push_back(std::move(topic));
+      int position;
+      r >> log_idx >> topic >> position;
+      auto &topics = topics_by_log[log_idx];
+      if (position < 0 || static_cast<size_t>(position) != topics.size()) {
+        std::cerr << "Missing or ambiguous Burrow topic position for log " << log_idx << '\n';
+        return false;
+      }
+      topics.push_back(std::move(topic));
     }
     for (auto &[log_idx, topics] : topics_by_log) {
       auto const log_it = log_logical.find(log_idx);

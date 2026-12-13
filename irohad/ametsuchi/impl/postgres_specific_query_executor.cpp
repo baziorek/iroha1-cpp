@@ -1577,8 +1577,6 @@ namespace iroha {
         const shared_model::interface::GetEngineReceipts &q,
         const shared_model::interface::types::AccountIdType &creator_id,
         const shared_model::interface::types::HashType &query_hash) {
-      // The append-only topics table has no ordinal; ctid approximates
-      // insertion order. A colon in a SQL comment is parsed as a SOCI bind.
       auto cmd = std::format(
           R"(
             with
@@ -1607,7 +1605,7 @@ namespace iroha {
               right outer join has_perms on true
             order by engine_calls.cmd_index asc,
                      burrow_tx_logs.log_idx asc,
-                     burrow_tx_logs_topics.ctid asc
+                     burrow_tx_logs_topics.topic_index asc
             )",
           hasQueryPermissionInternal(creator_id,
                                      Role::kGetMyEngineReceipts,
