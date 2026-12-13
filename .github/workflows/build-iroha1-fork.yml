@@ -54,6 +54,7 @@ jobs:
       - name: Stage Debian packages and smoke-test the runtime image without publishing
         if: matrix.config == 'Release'
         run: |
+          bash test/tool/test_runtime_readiness.sh
           (cd build && cpack -G DEB)
           cp build/*irohad.deb docker/release/iroha.deb
           cp build/*iroha_shepherd.deb docker/release/iroha_shepherd.deb

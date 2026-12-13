@@ -721,6 +721,10 @@ jobs:
               echo "::error::CTest category '$t' exited abnormally (rc=${CTEST_RC[$t]}) with no FAILED section - results incomplete"
               tests_passed=false
             fi
+            if [[ "$GITHUB_REF" == refs/tags/* && "${CTEST_RC[$t]}" != 0 ]]; then
+              echo "::error::Tag publication requires a passing $t category, including normally allowed failures"
+              tests_passed=false
+            fi
           done
           {
             echo "sha=${GITHUB_SHA}"
@@ -749,6 +753,18 @@ jobs:
           df -h
       - name: CPack (linux only)
         run: cd build; cpack; ## cmake --build build --target package
+      - name: Link an external Debian SDK consumer and upgrade RC to final
+        if: env.BuildType == 'Release' && env.skip_testing == ''
+        run: |
+          test/packaging/make-upgrade-debs.sh build build/upgrade-test
+          test/packaging/check-debs.sh build build/upgrade-test \
+            vcpkg-build/installed/x64-linux "${features:-normal}"
+      - name: Bind tested Debian artifacts to the CTest receipt
+        if: env.skip_testing == ''
+        working-directory: build
+        run: |
+          grep -Fxq 'result=true' test-receipt.txt
+          sha256sum -- *.deb > SHA256SUMS
       - # - &step_compare_ccache_stats
         #   run: ccache --show-stats | diff --side-by-side /tmp/ccache-stats - ||true
         name: Show free space and disk usage
@@ -784,6 +800,8 @@ jobs:
           name: iroha-deb${{env.ARTIFACT_SUFFIX}}
           path: |
             build/*.deb
+            build/test-receipt.txt
+            build/SHA256SUMS
       - if: ${{ false }} ## Maybe test in another job
         name: Upload artifact tests
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1086,6 +1104,10 @@ jobs:
               echo "::error::CTest category '$t' exited abnormally (rc=${CTEST_RC[$t]}) with no FAILED section - results incomplete"
               tests_passed=false
             fi
+            if [[ "$GITHUB_REF" == refs/tags/* && "${CTEST_RC[$t]}" != 0 ]]; then
+              echo "::error::Tag publication requires a passing $t category, including normally allowed failures"
+              tests_passed=false
+            fi
           done
           {
             echo "sha=${GITHUB_SHA}"
@@ -1114,6 +1136,18 @@ jobs:
           df -h
       - name: CPack (linux only)
         run: cd build; cpack; ## cmake --build build --target package
+      - name: Link an external Debian SDK consumer and upgrade RC to final
+        if: env.BuildType == 'Release' && env.skip_testing == ''
+        run: |
+          test/packaging/make-upgrade-debs.sh build build/upgrade-test
+          test/packaging/check-debs.sh build build/upgrade-test \
+            vcpkg-build/installed/x64-linux "${features:-normal}"
+      - name: Bind tested Debian artifacts to the CTest receipt
+        if: env.skip_testing == ''
+        working-directory: build
+        run: |
+          grep -Fxq 'result=true' test-receipt.txt
+          sha256sum -- *.deb > SHA256SUMS
       - # - &step_compare_ccache_stats
         #   run: ccache --show-stats | diff --side-by-side /tmp/ccache-stats - ||true
         name: Show free space and disk usage
@@ -1149,6 +1183,8 @@ jobs:
           name: iroha-deb${{env.ARTIFACT_SUFFIX}}
           path: |
             build/*.deb
+            build/test-receipt.txt
+            build/SHA256SUMS
       - if: ${{ false }} ## Maybe test in another job
         name: Upload artifact tests
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -1285,12 +1321,22 @@ jobs:
           ./packaging/appimage/make-appimage.sh "$irohad_bin"    irohad    dist/irohad-x86_64.AppImage
           ./packaging/appimage/make-appimage.sh "$cli_bin"      iroha-cli dist/iroha-cli-x86_64.AppImage
           ./packaging/appimage/make-appimage.sh "$shepherd_bin" shepherd  dist/shepherd-x86_64.AppImage
-          ls -lh dist/
+          cd dist
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ./irohad-x86_64.AppImage --version
+          ./shepherd-x86_64.AppImage --version
+          ./iroha-cli-x86_64.AppImage --new_account --account_name=smoke --interactive=false
+          test -s smoke.pub && test -s smoke.priv
+          sha256sum -- *.AppImage > SHA256SUMS
+          printf 'sha=%s\ntest=packaged-binaries\nresult=true\n' "$GITHUB_SHA" > test-receipt.txt
       - name: Upload AppImage artifacts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: iroha-appimage
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/test-receipt.txt
+            dist/SHA256SUMS
   ## Build Windows binaries (irohad, iroha-cli) and package them together
   ## with iroha-lib (public headers + compiled static libraries) into a
   ## ZIP that is attached to GitHub Releases.
@@ -1327,18 +1373,31 @@ jobs:
         ## NOTE: /MT runtime is set in the top-level CMakeLists.txt for
         ## MSVC to match the static vcpkg triplet.
         run: >-
-          cmake -B build -DCMAKE_TOOLCHAIN_FILE="$PWD/vcpkg-build/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release -DTESTING=OFF -DBENCHMARKING=OFF -DPACKAGE_DEB=OFF
+          cmake -B build -DCMAKE_TOOLCHAIN_FILE="$PWD/vcpkg-build/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release -DTESTING=ON -DBENCHMARKING=OFF -DPACKAGE_DEB=OFF
       - name: CMake build
         shell: bash
-        run: cmake --build build --config Release --parallel
+        run: |
+          cmake --build build --config Release --parallel --target iroha_lib_test
+          ctest --test-dir build -C Release -R '^module_iroha_lib_test$' --no-tests=error --output-on-failure
       - name: Package Windows ZIP (irohad, iroha-cli, iroha-lib)
         shell: bash
-        run: cmake --build build --config Release --target iroha_dist
+        run: |
+          cmake --build build --config Release --parallel --target iroha_dist
+          cd build/dist
+          unzip -q '*.zip' -d smoke
+          smoke/*/bin/irohad.exe --version
+          smoke/*/bin/iroha-cli.exe --new_account --account_name=smoke --interactive=false
+          test -s smoke.pub && test -s smoke.priv
+          sha256sum -- *.zip > SHA256SUMS
+          printf 'sha=%s\ntest=module_iroha_lib_test,packaged-binaries\nresult=true\n' "$GITHUB_SHA" > test-receipt.txt
       - name: Upload Windows ZIP artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: iroha-windows-rel
-          path: build/dist/*.zip
+          path: |
+            build/dist/*.zip
+            build/dist/test-receipt.txt
+            build/dist/SHA256SUMS
   ## On git tags, attach the Release-leg artifacts (deb package,
   ## AppImages, Windows ZIP, standalone binaries) to a GitHub Release.
   ## The build-UR legs already ran the full CTest suite, so a release
@@ -1348,6 +1407,7 @@ jobs:
   release:
     name: GitHub Release
     needs:
+      - generate_matrixes
       - build-UR
       - appimage
       - build-windows
@@ -1363,17 +1423,9 @@ jobs:
         startsWith(github.ref, 'refs/tags/')
       }}
     steps:
-      - name: Show context
-        env:
-          JSON_github: ${{ toJSON(github) }}
-          JSON_needs: ${{ toJson(needs) }}
-        run: |
-          echo "::group::GitHub context"
-          printf '%s\n' "$JSON_github"
-          echo "::endgroup::"
-          echo "::group::GitHub needs"
-          printf '%s\n' "$JSON_needs"
-          echo "::endgroup::"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       ## NOTE: one download step per pattern — the multi-line `pattern`
       ## form silently matched nothing (release 1.6.1-rc1 shipped with
       ## zero assets because of this).
@@ -1381,47 +1433,38 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: iroha-deb-ubuntu-gcc14-rel*
-          merge-multiple: true
-          path: dist
-      - name: Download test receipt artifacts
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          pattern: iroha-test-receipt-ubuntu-gcc14-rel*
-          merge-multiple: true
-          path: test-receipts
-      - name: Verify test receipts
-        ## Every published artifact must be backed by a non-empty CTest
-        ## receipt for this exact source commit - builds made with
-        ## skip_testing produce no receipt and cannot reach this point.
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          receipts=(test-receipts/*.txt)
-          test ${#receipts[@]} -gt 0 || { echo "::error::no test receipt artifacts found for this release"; exit 1; }
-          found=""
-          for r in "${receipts[@]}"; do
-            echo "--- $r"; cat "$r"
-            grep -q "^sha=$GITHUB_SHA$" "$r" && found=1
-          done
-          test -n "$found" || { echo "::error::no passing test receipt for $GITHUB_SHA"; exit 1; }
+          path: incoming
       - name: Download AppImage artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          pattern: iroha-appimage*
-          merge-multiple: true
-          path: dist
+          name: iroha-appimage
+          path: incoming/iroha-appimage
       ## NOTE: no bare irohad/iroha-cli binaries — the debs and AppImages
       ## built on the same runner carry the same glibc floor, and raw
       ## binaries only confuse users about the supported install paths.
       - name: Download Windows ZIP artifact (optional)
-        continue-on-error: true
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          pattern: iroha-windows-rel*
-          merge-multiple: true
-          path: dist
-      - name: List release artifacts
-        run: ls -lhR dist || true
+          name: iroha-windows-rel
+          path: incoming/iroha-windows-rel
+      - name: Verify every planned asset group before release
+        env:
+          MATRIX: ${{ needs.generate_matrixes.outputs.matrix_dockerimage_release }}
+          WINDOWS: ${{ needs.build-windows.result }}
+        run: |
+          set -euo pipefail
+          groups=(iroha-appimage)
+          variants=$(jq -er '.include[].buildspec | split(" ")[3]' <<< "$MATRIX")
+          for v in $variants; do
+            case "$v" in
+              normal) groups+=(iroha-deb-ubuntu-gcc14-rel) ;;
+              burrow|ursa) groups+=("iroha-deb-ubuntu-gcc14-rel-$v") ;;
+              *) exit 1 ;;
+            esac
+          done
+          if [[ $WINDOWS == success ]]; then groups+=(iroha-windows-rel); fi
+          bash .github/stage-tested-artifacts.sh incoming dist "$GITHUB_SHA" "${groups[@]}"
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
