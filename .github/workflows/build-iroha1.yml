@@ -1701,35 +1701,9 @@ jobs:
           IMAGE="$(printf '%s\n' "$DOCKERHUB_TAGS" | sed -n '1p' | xargs)"
           test -n "$IMAGE"
           echo "Smoke-testing image: $IMAGE"
-          SMOKE_DIR="$RUNNER_TEMP/iroha-smoke"
-          mkdir -p "$SMOKE_DIR"
-          cp example/genesis.block example/node0.priv example/node0.pub "$SMOKE_DIR/"
-          cp packaging/dist/single-node-config.json "$SMOKE_DIR/config.docker"
-          docker run -d --name iroha-smoke \
-            -e KEY=node0 \
-            -p 127.0.0.1:50508:50508 \
-            -v "$SMOKE_DIR:/opt/iroha_data" \
-            "$IMAGE"
-          healthy=""
-          for i in $(seq 1 60); do
-            if curl -sf --max-time 5 http://127.0.0.1:50508/healthcheck \
-                 | grep -q '"status":true'; then
-              healthy=1
-              echo "Node reported healthy"
-              break
-            fi
-            sleep 5
-          done
-          # Exercise the in-image probe script against live states:
-          # healthy node must pass, unreachable endpoint must fail.
-          docker exec iroha-smoke /healthcheck.sh
-          if docker exec iroha-smoke env IROHA_HEALTHCHECK_PORT=1 /healthcheck.sh; then
-            echo "healthcheck.sh unexpectedly passed on dead endpoint" >&2
-            exit 1
-          fi
-          docker logs iroha-smoke | tail -50 || true
-          docker rm -f iroha-smoke >/dev/null 2>&1 || true
-          test -n "$healthy"
+          keys=example
+          if [[ $features == ursa ]]; then keys=example/ursa-keys; fi
+          bash docker/release/test-runtime-image.sh "$IMAGE" "$keys"
       ## Publish via buildx, not 'docker push': pushing the --load'ed
       ## image with the docker CLI fails on the ~860MB deb layer with
       ## "unknown blob" against GHCR. This second build is a cache hit
@@ -1974,35 +1948,9 @@ jobs:
           IMAGE="$(printf '%s\n' "$DOCKERHUB_TAGS" | sed -n '1p' | xargs)"
           test -n "$IMAGE"
           echo "Smoke-testing image: $IMAGE"
-          SMOKE_DIR="$RUNNER_TEMP/iroha-smoke"
-          mkdir -p "$SMOKE_DIR"
-          cp example/genesis.block example/node0.priv example/node0.pub "$SMOKE_DIR/"
-          cp packaging/dist/single-node-config.json "$SMOKE_DIR/config.docker"
-          docker run -d --name iroha-smoke \
-            -e KEY=node0 \
-            -p 127.0.0.1:50508:50508 \
-            -v "$SMOKE_DIR:/opt/iroha_data" \
-            "$IMAGE"
-          healthy=""
-          for i in $(seq 1 60); do
-            if curl -sf --max-time 5 http://127.0.0.1:50508/healthcheck \
-                 | grep -q '"status":true'; then
-              healthy=1
-              echo "Node reported healthy"
-              break
-            fi
-            sleep 5
-          done
-          # Exercise the in-image probe script against live states:
-          # healthy node must pass, unreachable endpoint must fail.
-          docker exec iroha-smoke /healthcheck.sh
-          if docker exec iroha-smoke env IROHA_HEALTHCHECK_PORT=1 /healthcheck.sh; then
-            echo "healthcheck.sh unexpectedly passed on dead endpoint" >&2
-            exit 1
-          fi
-          docker logs iroha-smoke | tail -50 || true
-          docker rm -f iroha-smoke >/dev/null 2>&1 || true
-          test -n "$healthy"
+          keys=example
+          if [[ $features == ursa ]]; then keys=example/ursa-keys; fi
+          bash docker/release/test-runtime-image.sh "$IMAGE" "$keys"
       ## Publish via buildx, not 'docker push': pushing the --load'ed
       ## image with the docker CLI fails on the ~860MB deb layer with
       ## "unknown blob" against GHCR. This second build is a cache hit

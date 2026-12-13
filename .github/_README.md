@@ -16,8 +16,9 @@ USAGE of Iroha1-fork
 [`Iroha1 PR qualification`](build-iroha1-fork.src.yml) tests pull requests
 from forks and the same repository using `pull_request`, read-only permissions
 and no registry login. It builds and tests Linux Debug and Release, stages
-Debian packages, starts the packaged daemon with `--version` in a local
-runtime image, and exercises the macOS vcpkg entry point. It does not publish.
+Debian packages, starts a local runtime image from those packages, checks live
+and unreachable readiness endpoints, and exercises the macOS vcpkg entry point.
+It does not publish.
 
 For `iroha1-main` branch protection, wait for the new checks to pass on the
 candidate, then replace `build-UD (ubuntu gcc-10 Debug normal)` and
