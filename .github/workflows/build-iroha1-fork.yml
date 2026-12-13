@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: iroha-pr-qualification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   linux:
     name: Linux GCC 14 (${{ matrix.config }})
@@ -23,7 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0 # Package versions must derive from the reachable release tag.
       - name: Install build and test prerequisites
         run: |
           sudo apt-get update
@@ -86,7 +91,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0 # Package versions must derive from the reachable release tag.
       - run: brew install ninja pkgconf autoconf automake libtool
       - name: Restore macOS dependencies
         id: mac-deps
