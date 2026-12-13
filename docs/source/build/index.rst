@@ -197,7 +197,7 @@ to install all environment dependencies with Homebrew:
 .. code-block:: shell
 
   xcode-select --install
-  brew install cmake go pkg-config coreutils ninja git gcc@9
+  brew install cmake pkgconf autoconf automake libtool ninja git
 
 .. hint:: To install the Homebrew itself please run
 

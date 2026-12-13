@@ -13,18 +13,23 @@ There are GitHub Actions Workflows called [`Iroha1`](build-iroha1.src.yml) and [
 
 USAGE of Iroha1-fork
 -----
-GitHub Actions Workflow [`Iroha1-fork`](build-iroha1-fork.src.yml) solves task of automated build and deployment of Iroha1 from forks.
+[`Iroha1 PR qualification`](build-iroha1-fork.src.yml) tests pull requests
+from forks and the same repository using `pull_request`, read-only permissions
+and no registry login. It builds and tests Linux Debug and Release, stages
+Debian packages, starts the packaged daemon with `--version` in a local
+runtime image, and exercises the macOS vcpkg entry point. It does not publish.
 
-Runs on **pull request** from forks to Iroha1 main and development branches.
-
-The workflow is started on pull request creation or update. The workflow is paused on steps that require build of untrusted code. Maintainers are notified to review the code and allow build and deployment. 
+For `iroha1-main` branch protection, wait for the new checks to pass on the
+candidate, then replace `build-UD (ubuntu gcc-10 Debug normal)` and
+`build-UR (ubuntu gcc-10 Release normal)` with `Linux GCC 14 (Debug)` and
+`Linux GCC 14 (Release)`, from GitHub Actions. Keep DCO and review requirements.
 
 
 USAGE of Iroha1
 -----
 GitHub Actions Workflow [`Iroha1`](build-iroha1.src.yml) solves task of automated build and deployment of Iroha1 in this fork (originally written for Hyperledger/iroha).
 There are events when it is running:
-- on **pull request** to Iroha1 main and development branches
+- the Windows build also runs on **pull request**; publishing jobs do not
 - on **push** to main or development branches including event when PR is **merged**
 - on **workflow dispatch** to run WF manually on special branch with defined buildspec through web interface or via CLI tool
 - _(under construction PR #XX) on **comment to PR** which contains buildspec._

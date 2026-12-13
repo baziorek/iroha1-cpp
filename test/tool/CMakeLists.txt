@@ -2,10 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test_data/)
+# Multiple COMMANDs in one execute_process form a concurrent pipeline, not
+# a sequence: rm could delete files as tar was extracting the fixture.
+file(REMOVE_RECURSE "${CMAKE_BINARY_DIR}/test_data/block_store")
 execute_process(
-  COMMAND rm -rf ${CMAKE_BINARY_DIR}/test_data/block_store
-  COMMAND tar -xf ${CMAKE_CURRENT_LIST_DIR}/block_store_4999.tgz -C ${CMAKE_BINARY_DIR}/test_data/
+  COMMAND "${CMAKE_COMMAND}" -E tar xf "${CMAKE_CURRENT_LIST_DIR}/block_store_4999.tgz"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test_data"
+  RESULT_VARIABLE block_store_extract_status
 )
+if(NOT block_store_extract_status EQUAL 0)
+  message(FATAL_ERROR "Could not extract the block-store test fixture")
+endif()
 
 add_test(NAME tool_iroha_migrate_and_export
         COMMAND

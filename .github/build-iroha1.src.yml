@@ -95,8 +95,8 @@ jobs:
   ## This job allows to skip the workflow completely for pull_requests from forks
   check_if_pull_request_comes_from_the_same_repo:
     runs-on: ubuntu-24.04 #ubuntu-latest
-    name: Pull requests from forks should use other workflow
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
+    name: Publish only from trusted refs
+    if: github.event_name != 'pull_request'
     steps:
       - &step_show_context
         name: Show context
@@ -209,9 +209,12 @@ jobs:
                                     echo "/build ubuntu burrow release" >>/tmp/comment_body
                                   fi
                                 fi ;;
-            push)               commit_message_body_build_spec >/tmp/comment_body || {
-                                  echo "/build ubuntu debug release gcc-14"
-                                } >/tmp/comment_body ;;
+            push)               if ! commit_message_body_build_spec > /tmp/comment_body; then
+                                  echo "/build ubuntu debug release gcc-14" > /tmp/comment_body
+                                  if [[ "$GITHUB_REF" == refs/heads/release/1.* || "$GITHUB_REF" == refs/tags/1.* ]]; then
+                                    echo "/build ubuntu release gcc-14 burrow ursa" >> /tmp/comment_body
+                                  fi
+                                fi ;;
             workflow_dispatch)  echo >/tmp/comment_body "${{github.event.inputs.build_spec}}" ;;
             *)                  echo >&2 "::error::Unexpected event"; false ;;
           esac
