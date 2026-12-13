@@ -1280,12 +1280,19 @@ bool Wsv::from_postgres(soci::session &sql) {
   // and must fail the comparison instead of silently comparing an
   // empty engine state.
   int engine_tables = 0;
-  sql << "SELECT count(*) FROM information_schema.tables "
-         "WHERE table_name = 'engine_calls' "
-         "AND table_schema = current_schema()",
+  sql << "SELECT count(*) FROM pg_catalog.pg_tables "
+         "WHERE schemaname = current_schema() AND tablename IN "
+         "('engine_calls','burrow_tx_logs','burrow_tx_logs_topics',"
+         "'burrow_account_data','burrow_account_key_value')",
       into(engine_tables);
-  if (engine_tables == 0) {
+  if (engine_tables == 0 && version.ma == "1"
+      && (version.mi == "0" || version.mi == "1")) {
     return true;
+  }
+  if (engine_tables != 5) {
+    std::cerr << "Incomplete PostgreSQL Burrow schema: found " << engine_tables
+              << " of 5 tables\n";
+    return false;
   }
 
   try {
@@ -1316,7 +1323,7 @@ bool Wsv::from_postgres(soci::session &sql) {
     };
     std::map<int, std::vector<PgLog>> logs_by_call;
     rs = (sql.prepare
-          << "SELECT call_id, log_idx, address, data FROM burrow_tx_logs "
+          << "SELECT call_id, log_idx, lower(address), data FROM burrow_tx_logs "
              "ORDER BY log_idx");
     for (auto &r : rs) {
       int call_id;

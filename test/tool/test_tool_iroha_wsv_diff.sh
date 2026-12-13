@@ -45,7 +45,7 @@ echo '----------------------------------------------------'
 
 psql_with_params(){
     # set -x
-    psql $(printf -- '--%s ' ${PG_OPT/password=*/})
+    psql -v ON_ERROR_STOP=1 $(printf -- '--%s ' ${PG_OPT/password=*/})
 }
 
 ######################################################
@@ -141,6 +141,18 @@ END
 ######################################################
 ## ToDo edit someting in rocksdb than check and see error
 ######################################################
+
+test_partial_engine_schema_DESCRIPTION="An unreadable receipt index must not be reported as an empty Burrow state."
+test_partial_engine_schema()(
+    set -euo pipefail
+    psql_with_params <<< 'ALTER TABLE engine_calls RENAME TO hidden_engine_calls'
+    trap 'psql_with_params <<< "ALTER TABLE hidden_engine_calls RENAME TO engine_calls"' EXIT
+    if "$iroha_wsv_diff" -pg_opt "$PG_OPT" -rocksdb_path "$ROCKSDB_PATH" >partial.log 2>&1; then
+        echo "Compared an incomplete engine schema" >&2
+        exit 1
+    fi
+    grep -F 'postgres WSV read incomplete' partial.log
+)
 
 ## Run all tests, i.e. functions whose name begins with 'test', order of declaration is important
 ## Take all functions whose names begin with 'test' in order of declaration
