@@ -71,14 +71,14 @@ RUN python3 -m venv /opt/iroha-venv && \
 
 # install dependencies
 COPY vcpkg /tmp/vcpkg-vars
+ARG VCPKG_BINARY_SOURCES
 RUN set -xe; \
     case "$(uname -m)" in  arm*|s390*|ppc64*)  export VCPKG_FORCE_SYSTEM_BINARIES=1 ;; esac; \
     /tmp/vcpkg-vars/build_iroha_deps.sh /tmp/vcpkg /tmp/vcpkg-vars; \
-    /tmp/vcpkg/vcpkg export $(/tmp/vcpkg/vcpkg list | cut -d':' -f1 | tr '\n' ' ') --raw --output=dependencies; \
-    mv /tmp/vcpkg/dependencies /opt/dependencies; \
+    /tmp/vcpkg/vcpkg export --x-all-installed --raw --output-dir=/opt --output=dependencies; \
     chmod +x /opt/dependencies/installed/*/tools/protobuf/protoc*; \
     unset VCPKG_FORCE_SYSTEM_BINARIES; \
-    rm -rf /tmp/vcpkg*
+    rm -rf /tmp/vcpkg /tmp/vcpkg-vars /root/.cache/vcpkg/archives
     ##NOTE Newer packages like libpq may require newer cmake version, and will fail with no sanity error message when VCPKG_FORCE_SYSTEM_BINARIES=1;
     ##NOTE But vcpkg on platforms arm,s390,ppc64 require VCPKG_FORCE_SYSTEM_BINARIES=1
 
