@@ -108,7 +108,7 @@ start_node() {
   dkr -d --name "$id-p$n" "${alias[@]}" --network-alias "real$n" \
       --user "$user" -w /data -v "$data:/data" -v "$work/keys:/keys:ro" \
       "${mounts[@]}" "${proxy_args[@]}" --entrypoint "$entry" "$image" \
-      --config=/data/config --keypair_name="/keys/node$n" "${args[@]}" >/dev/null
+      --config=/data/config --keypair_name="/keys/node$n" "${args[@]}" "${@:3}" >/dev/null
 }
 stop_node() {
   docker stop -t 25 "$id-p$1" >/dev/null
@@ -197,19 +197,17 @@ if [[ $scenario == startup ]]; then
   # Withhold the bytes of an otherwise unchanged block file. Once the
   # internal server is bound, the next reader is run() on its main thread,
   # immediately before it can enqueue the first round switch.
-  block="$work/p3/blocks/0000000000000002"
-  for mode in nil reject; do
+  gated_start() {
+    local n=$1 phase=$2 callback=$3 block="$work/p$1/blocks/0000000000000002"
+    local observed=false read_no i
     mv "$block" "$block.saved"
     mkfifo "$block"
-    phase=restart
-    [[ $mode == nil ]] && phase=replay
-    start_node 3 "$phase"
-    observed=false
+    start_node "$n" "$phase"
     for ((read_no=0; read_no<20; read_no++)); do
       # Start a bounded writer handshake. Roll the pathname to a fresh FIFO
       # before releasing its bytes so two distinct reads cannot coalesce.
       rm -f "$work/open" "$work/release"
-      timeout 30 bash -c '
+      timeout 180 bash -c '
         exec 3>"$1"
         touch "$2/open"
         while [[ ! -e $2/release ]]; do sleep .02; done
@@ -221,19 +219,10 @@ if [[ $scenario == startup ]]; then
         sleep .05
       done
       test -e "$work/open"
-      docker logs "$id-p3" > "$work/startup-log" 2>&1
+      docker logs "$id-p$n" > "$work/startup-log" 2>&1
       if grep -Fq 'Internal server bound on port' "$work/startup-log"; then
         if grep -Fq 'onCollaborationOutcome' "$work/startup-log"; then exit 1; fi
-        docker exec "$client" /probe startup "$mode"
-        expected='| EMPTY'
-        [[ $mode == reject ]] && expected='| REJECT'
-        for ((i=0; i<60; i++)); do
-          docker logs "$id-p3" > "$work/startup-log" 2>&1
-          if grep -Fq "$expected" "$work/startup-log"; then break; fi
-          sleep .1
-        done
-        grep -F "$expected" "$work/startup-log"
-        if grep -E 'at handleDifferent|\| COMMIT ' "$work/startup-log"; then exit 1; fi
+        "$callback" "$n"
         ln "$block.saved" "$block.next"
         observed=true
       else
@@ -247,10 +236,107 @@ if [[ $scenario == startup ]]; then
     done
     "$observed"
     rm "$block.saved"
+  }
+  wait_log() {
+    local n=$1 pattern=$2 end=$((SECONDS + 45))
+    while (( SECONDS < end )); do
+      docker logs "$id-p$n" > "$work/log$n" 2>&1
+      if grep -Em1 "$pattern" "$work/log$n"; then return; fi
+      [[ $(docker inspect -f '{{.State.Running}}' "$id-p$n") == true ]] || break
+      sleep .2
+    done
+    echo "peer$n did not log: $pattern" >&2
+    return 1
+  }
+  fixture_votes() {
+    docker exec "$client" /probe startup "$mode"
+    wait_log "$1" "\\| $expected "
+    if grep -E 'at handleDifferent|\| COMMIT ' "$work/log$1"; then exit 1; fi
+  }
+  for mode in nil reject; do
+    phase=restart expected=REJECT
+    [[ $mode == nil ]] && { phase=replay; expected=EMPTY; }
+    gated_start 3 "$phase" fixture_votes
     assert_snapshot "$initial" 3 30 2 1.00 "$seed"
     echo "STARTUP $mode $initial"
     stop_node 3
   done
+
+  # In the rest of the test there is no YAC client or relay. Only the four
+  # validators have YAC traffic; the client uses Torii for one ordinary tx.
+  round='Round: \[block=3, reject=0\]'
+  vote() {
+    local key
+    key=$(cat "$work/keys/node$1.pub")
+    wait_log "$1" "votingStep got vote: .*${3:-$round}, hashes=VoteHashes: \\[proposal=$2, block=$2\\].*publicKey=$key"
+  }
+  first_verdict() {
+    wait_log "$1" "\\| $2 "
+    # Another real round may follow immediately. Check the first outcome,
+    # not a later matching line or the target's own post-startup round.
+    awk -v verdict="$2" '
+      /at handleDifferent|onCollaborationOutcome/ {exit 1}
+      /\| (REJECT|EMPTY|COMMIT) / {found=1; exit !index($0, "| " verdict " ")}
+      END {if (!found) exit 1}' "$work/log$1"
+  }
+  real_nil() {
+    local peer proof reject_round
+    start_node 0 replay --verbosity=debug
+    for peer in 1 2; do start_node "$peer" replay; done
+    first_verdict "$1" EMPTY
+    proof=$(grep -Em1 'Vote with round Round: \[block=3, reject=[0-9]+\] and hashes \(, \) inserted, votes in storage \[3/4\]' "$work/log$1")
+    echo "$proof"
+    reject_round=$(sed -E 's/.*reject=([0-9]+)\].*/\1/' <<< "$proof")
+    for peer in 0 1 2; do vote "$peer" '' "Round: \\[block=3, reject=$reject_round\\]"; done
+  }
+  gated_start 3 restart real_nil
+  assert_snapshot "$initial" 3 30 2 1.00 "$seed"
+  echo "LIVE STARTUP nil $initial"
+
+  # Keep the actual round issuer online so the two later starters can get a
+  # proposal after the first two have voted nil. The unchanged tip gives the
+  # same initial-round ordering permutation at the next startup.
+  issuer_line=$(wait_log 0 "For $round, using OS on peer: .*address=peer[0-3]:")
+  issuer=$(sed -E 's/.*address=peer([0-3]):.*/\1/' <<< "$issuer_line")
+  for peer in 0 1 2 3; do stop_node "$peer"; done
+  target=$(( (issuer + 1) % 4 ))
+  start_node "$issuer" restart
+  start_node "$target" restart
+  vote "$issuer" ''
+  vote "$target" ''
+  wait_log "$issuer" "Vote with round $round and hashes \\(, \\) inserted, votes in storage \\[2/4\\]"
+  stop_node "$target"
+  tx=$(probe send "$issuer" 1)
+  wait_log "$issuer" 'onBatches => collection size = 1'
+
+  real_reject() {
+    local peer line hash proposal block_hash common=
+    for peer in 0 1 2 3; do
+      if [[ $peer == "$target" || $peer == "$issuer" ]]; then continue; fi
+      start_node "$peer" restart
+      line=$(vote "$peer" '[0-9a-f]{64}')
+      echo "$line"
+      hash=$(sed -E 's/.*hashes=VoteHashes: \[proposal=([0-9a-f]+), block=([0-9a-f]+)\].*/\1:\2/' <<< "$line")
+      proposal=${hash%:*} block_hash=${hash#*:}
+      if [[ -n $common ]]; then
+        [[ $hash == "$common" ]]
+      else
+        # Two nil votes and one proposal cannot decide this four-voter
+        # round. Observe this before starting the final real validator.
+        wait_log "$issuer" "Vote with round $round and hashes \\($proposal, $block_hash\\) inserted, votes in storage \\[1/4\\]"
+        if grep -E '\| (REJECT|EMPTY|COMMIT) ' "$work/log$issuer"; then exit 1; fi
+      fi
+      common=$hash
+    done
+    first_verdict "$1" REJECT
+    grep -m1 -F 'Proposal reject' "$work/log$1"
+    grep -Em1 "Vote with round $round and hashes \\(, \\) inserted, votes in storage \\[2/4\\]" "$work/log$1"
+    grep -Em1 "Vote with round $round and hashes \\($proposal, $block_hash\\) inserted, votes in storage \\[2/4\\]" "$work/log$1"
+  }
+  gated_start "$target" restart real_reject
+  final=$(wait_snapshot "$issuer" 60 3 2.00 "$tx")
+  assert_snapshot "$final" "$target" 60 3 2.00 "$tx"
+  echo "LIVE STARTUP reject receiver=peer$target issuer=peer$issuer $final"
   exit 0
 fi
 

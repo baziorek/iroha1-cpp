@@ -79,15 +79,31 @@ will progress. Both modes retain all tip, status, fallback and restart checks.
 
 ## Targeted PostgreSQL cases
 
-* `startup`: all voting peers are offline. While opening its top block the
-  starting daemon receives exactly the original file bytes through a FIFO.
-  The writer holds the read *after* the internal service is bound and *before*
-  the initial round switch. A separate gRPC client sends three distinct,
-  signed test-validator votes for height 3, first for nil and, on a fresh
-  process start, for conflicting proposals. `EMPTY` / `REJECT` must reach the
-  synchronizer while the barrier is held; a commit or catch-up is a failure.
-  This controls vote timing; the conflicting proposals are fixture votes,
-  not an observed spontaneous network partition.
+* `startup`: a FIFO holds the restarting daemon's top-block read *after* its
+  internal service binds and *before* its first round switch. The writer
+  eventually returns the original, unchanged bytes. Two deterministic cases
+  keep the other voters offline: a gRPC fixture sends signed votes for nil
+  and, on a fresh process start, for conflicting proposals. The synchronizer
+  must emit `EMPTY` / `REJECT` respectively, without fetching a block.
+* The same `startup` invocation also tests **independent voting daemons**.
+  For nil, three actual validators start while the fourth is held; the
+  receiver must count 3/4 nil votes and emit `EMPTY` first. For rejection,
+  the round's ordering-service issuer and a second validator each vote nil
+  at `(3,0)`. After the issuer records both votes, the second voter stops.
+  An ordinary Torii transaction reaches the issuer. The stopped voter
+  restarts behind the FIFO while the two remaining validators start and
+  vote on the same nonempty proposal. The issuer must see the inconclusive
+  2-nil / 1-proposal split before the last validator starts. The receiver
+  must record **two of each**, classify a proposal rejection, and emit
+  `REJECT` as its first verdict while still held. After release it must see
+  the transaction `COMMITTED` at the same height, hash and balance as the
+  issuer. No YAC client or relay sends any votes in either live case.
+  The rejection includes the receiver's **own genuine vote from before its
+  restart**; it is not a claim that the three other validators can reject
+  two alternatives while the fourth has never voted. It is a proposal
+  rejection, not a disagreement on the block hash for one identical proposal.
+  This tests that quorum distinction on PostgreSQL flat files, not a
+  native-PG-specific repair.
 * `failed-commit`: a deferred constraint trigger on one disposable peer
   raises **at commit**, after the flat block file was persisted. The harness
   checks the file at height 3 and SQL applied height 2 before disarming the
@@ -118,9 +134,26 @@ the candidate recovered hash `2ea3e1ff0909…`, balance `2.00` and `COMMITTED`
 at 3. Before the replay fix this test failed on repeated duplicate inserts
 and balance `1.00`. The isolated `ReplayedBlockMustMatchPersistentBlock`
 regression also rejected a conflicting block and an already-applied duplicate.
-With the initial round switch held, nil and proposal rejection produced
-`EMPTY` and `REJECT` respectively; both starts retained height 2, hash
-`0290136cf95b…`, balance `1.00` and the old `COMMITTED` status.
+In the deterministic signed-client cases, nil and proposal rejection
+produced `EMPTY` and `REJECT` respectively; both starts retained height 2,
+hash `0290136cf95b…`, balance `1.00` and the old `COMMITTED` status.
 An additional RocksDB `three-of-four` run, with **no** standby, reached
 1005 (`5e775c830c02…`) through fallback and restarted at the same tip;
 its subsequent direct idle rejoin reached 1006 (`41c6a66b8778…`).
+
+Two independently seeded runs of the **live-validator** startup scenarios
+on the above Release binary observed the following. Both receivers logged
+3/4 nil for `EMPTY`, then, in a different process start, both 2/4 buckets
+for `REJECT` in `(3,0)` before releasing the initial-round barrier.
+
+| Nil tip (height 2) | Issuer / restarting voter for rejection | Subsequently committed height-3 block | Torii transaction hash |
+|---|---|---|---|
+| `0bf73e604e36…` | peer2 / peer3 | `3522715dc76c8815ae30fb2d8e75dc05dfd942fb45f2a9119af65470cda7b252` | `bcf20d1691ab008840cb50ccf1e231ed6cc4efb5aad6ff28d2b387e057a30c70` |
+| `beb725b4f974…` | peer3 / peer0 | `0239382d3795d7d98d10d02b253985a3d8e6794cae08a645385446f4ac73d808` | `05c2b7393eb8915af4794ed2af05217d5044b1ea6c07652908f512121f9f15fd` |
+
+The complete `startup` command also passed after rebuilding at `8b1275147c`
+(`1.6.1-48-g8b1275147c`; binary SHA-256
+`026c189a91ea4b71ca9832535eddf6a0a2a80306fd20582d717584808cb19d5d`).
+The live nil tip was `9ef1395dfb21…`. With issuer peer3 / receiver peer0,
+the real 2–2 rejection preceded committed block `69aa96badc54…` and
+transaction `6c1b5ba4366c…`.
