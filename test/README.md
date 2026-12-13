@@ -27,5 +27,7 @@ This qualifies **newly generated** `1.6.1~rc2` → `1.6.1` packages; it does
 not rewrite the historical release. The published `1.6.1.rc2` Debian
 version sorts *after* the published final `1.6.1`: APT treats that specific
 pair as a downgrade, not an upgrade.
+See the [one-time APT replacement procedure](../docs/source/maintenance/debian-rc2.rst)
+for installations of those historical packages.
 
 <!-- TODO l4l 06/03/18: IR-1078 -->
