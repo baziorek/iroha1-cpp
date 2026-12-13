@@ -1174,6 +1174,7 @@ jobs:
           provenance: false
           sbom: false
       - name: Push GHCR image
+        id: push_runtime_ghcr
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
@@ -1183,6 +1184,18 @@ jobs:
           load: false
           provenance: false
           sbom: false
+      - name: Pull and boot the published GHCR runtime tag
+        if: steps.push_runtime_ghcr.outcome == 'success' && env.BuildType == 'Release' && env.features == ''
+        env:
+          TAG: ${{ steps.meta_ghcr.outputs.version }}
+          DIGEST: ${{ steps.push_runtime_ghcr.outputs.digest }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}/iroha"
+          docker pull "$repo:$TAG"
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$TAG" |
+            grep -Fx "$repo@$DIGEST"
+          bash docker/release/test-runtime-image.sh "$repo:$TAG"
       # - *step_docker_move_cache
 
   docker-D:
