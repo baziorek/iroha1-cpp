@@ -389,7 +389,7 @@ else()
     set(IROHA_ALL_LIB "libiroha_all.a")
 endif()
 
-set(_iroha_dist_stage_name "iroha-${_iroha_dist_version}-${_iroha_dist_platform}")
+set(_iroha_dist_stage_name "iroha-${_iroha_dist_version}-${IROHA_DIST_PLATFORM}")
 configure_file(
     ${CMAKE_SOURCE_DIR}/packaging/dist/README.txt.in
     ${CMAKE_BINARY_DIR}/dist/README.txt

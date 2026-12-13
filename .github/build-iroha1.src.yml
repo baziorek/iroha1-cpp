@@ -949,7 +949,11 @@ jobs:
         run: |
           cmake --build build --config Release --parallel --target iroha_dist
           cd build/dist
-          unzip -q '*.zip' -d smoke
+          archives=(*.zip)
+          test "${#archives[@]}" -eq 1
+          test -s "${archives[0]}"
+          mkdir smoke
+          (cd smoke && cmake -E tar xf "../${archives[0]}")
           smoke/*/bin/irohad.exe --version
           smoke/*/bin/iroha-cli.exe --new_account --account_name=smoke --interactive=false
           test -s smoke.pub && test -s smoke.priv
