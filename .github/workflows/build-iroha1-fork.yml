@@ -61,6 +61,21 @@ jobs:
           cp build/*iroha_shepherd.deb docker/release/iroha_shepherd.deb
           docker build --tag iroha-pr:local docker/release
           bash docker/release/test-runtime-image.sh iroha-pr:local
+      - name: Qualify old-store upgrades, catch-up, and startup consensus
+        if: matrix.config == 'Release' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/1.'))
+        env:
+          OLD_IMAGE: hyperledger/iroha@sha256:5b73be58afa45caee2025410b8cdd880b80be184035cb3f29c6795159f78205c
+          RUNTIME_IMAGE: ubuntu@sha256:5e275723f82c67e387ba9e3c24baa0abdcb268917f276a0561c97bef9450d0b4
+          POSTGRES_IMAGE: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        run: |
+          set -euo pipefail
+          cmake --build build --parallel 3 --target upgrade_probe
+          for image in "$OLD_IMAGE" "$RUNTIME_IMAGE" "$POSTGRES_IMAGE"; do docker pull "$image"; done
+          for backend in rocksdb postgres postgres-native; do
+            test/system/upgrade/run.sh "$backend" build
+          done
+          test/system/upgrade/run.sh postgres build startup
+          test/system/upgrade/run.sh postgres build failed-commit
   macos:
     name: macOS Apple Clang (Release)
     runs-on: macos-15
