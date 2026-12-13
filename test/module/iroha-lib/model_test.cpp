@@ -17,7 +17,7 @@
 #include "cryptography/ed25519_sha3_impl/internal/sha3_hash.hpp"
 #include "cryptography/crypto_provider/crypto_verifier.hpp"
 #include "cryptography/blob.hpp"
-#include "model/Query.hpp"
+#include "iroha-lib/model/Query.hpp"
 #include "model/Tx.hpp"
 #include "model/TxBatch.hpp"
 #include "model/utils/Utils.h"

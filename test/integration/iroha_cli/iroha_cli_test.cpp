@@ -37,7 +37,7 @@
 #include "framework/integration_framework/integration_test_framework.hpp"
 #include "framework/test_logger.hpp"
 #include "interfaces/permissions.hpp"
-#include "model/Query.hpp"
+#include "iroha-lib/model/Query.hpp"
 #include "model/Tx.hpp"
 #include "model/converters/json_common.hpp"
 #include "model/converters/json_query_factory.hpp"
