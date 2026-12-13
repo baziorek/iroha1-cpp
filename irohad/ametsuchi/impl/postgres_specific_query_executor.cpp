@@ -19,6 +19,7 @@
 #include <unordered_map>
 
 #include "ametsuchi/block_storage.hpp"
+#include "ametsuchi/impl/account_detail_json.hpp"
 #include "ametsuchi/impl/executor_common.hpp"
 #include "ametsuchi/impl/soci_std_optional.hpp"
 #include "ametsuchi/impl/soci_utils.hpp"
@@ -649,7 +650,12 @@ namespace iroha {
         boost::split(
             roles, roles_str_no_brackets, [](char c) { return c == ','; });
         return query_response_factory_->createAccountResponse(
-            account_id, domain_id, quorum, data, std::move(roles), query_hash);
+            account_id,
+            domain_id,
+            quorum,
+            publicPostgresDetails(std::move(data)),
+            std::move(roles),
+            query_hash);
       };
 
       return executeQuery<QueryTuple, PermissionTuple>(
@@ -1292,7 +1298,7 @@ namespace iroha {
                           return std::nullopt;
                         }()};
                     return query_response_factory_->createAccountDetailResponse(
-                        json.value(),
+                        publicPostgresDetails(std::move(json.value())),
                         total_number.value_or(0),
                         next_record_id |
                             [](const auto &next_record_id) {

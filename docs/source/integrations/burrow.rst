@@ -59,6 +59,26 @@ Same logic applies to transferring/sending assets from account to account.
 
 As a solution to this data model mismatch problem we introduce so-called Service Contracts in Burrow that are “aware” of the Iroha data model and expose an API to interact with Iroha state (query balances, transfer assets and so on).
 
+**String arguments.** Burrow v0.29.7 decodes a dynamic ``string`` using its
+ABI byte length, excluding word padding. The bridge passes those bytes to the
+Iroha command or query without trimming them. A NUL inside the declared
+length is data: it is invalid in an account ID but valid in an account-detail
+value, including the expected old value of ``compareAndSetAccountDetail``.
+For example, ``"abc"`` does not match ``"abc\0"`` in either direction.
+
+RocksDB stores the bytes directly. PostgreSQL cannot store U+0000 in a
+``jsonb`` string. Only for a NUL-bearing detail it stores a typed leaf
+``{"$iroha_nul_hex": "<hex bytes>"}`` instead; comparisons use the same
+representation. ``GetAccount`` and ``GetAccountDetail`` expose a JSON
+**string** on both backends, not this internal object. Existing NUL-free
+details and their legacy JSON escaping do not require a migration.
+
+Upgrade all validators before submitting calls that rely on these semantics.
+Older nodes may accept an invalid identifier by trimming it or may fail to
+store or compare a NUL-bearing value. Replaying a historical call that relied
+on trimming requires the old rules; upgrading cannot recover bytes that a
+previous implementation discarded.
+
 .. note:: You can check out `Burrow documentation <https://wiki.hyperledger.org/display/burrow/Burrow+-+The+Boring+Blockchain>`_ for more information on Natives and external dispatchers.
 
 Schematically the interaction between different parts of the system looks as follows:

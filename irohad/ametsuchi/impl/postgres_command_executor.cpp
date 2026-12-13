@@ -13,6 +13,7 @@
 #include <soci/postgresql/soci-postgresql.h>
 #include <boost/algorithm/string.hpp>
 #include <boost/algorithm/string/join.hpp>
+#include "ametsuchi/impl/account_detail_json.hpp"
 #include "ametsuchi/impl/executor_common.hpp"
 #include "ametsuchi/impl/postgres_block_storage.hpp"
 #include "ametsuchi/impl/postgres_burrow_storage.hpp"
@@ -63,10 +64,6 @@ namespace {
   // from string
   const std::string kPgTrue{"true"};
   const std::string kPgFalse{"false"};
-
-  std::string makeJsonString(std::string value) {
-    return std::string{"\""} + value + "\"";
-  }
 
   iroha::expected::Error<iroha::ametsuchi::CommandError> makeCommandError(
       std::string command_name,
@@ -1790,9 +1787,9 @@ namespace iroha {
         const std::string &tx_hash,
         shared_model::interface::types::CommandIndexType cmd_index,
         bool do_validation) {
-      std::string new_json_value = makeJsonString(command.value());
+      std::string new_json_value = postgresDetailValue(command.value());
       const std::string expected_json_value =
-          makeJsonString(command.oldValue().value_or(""));
+          postgresDetailValue(command.oldValue().value_or(""));
 
       StatementExecutor executor(compare_and_set_account_detail_statements_,
                                  do_validation,
@@ -2021,7 +2018,7 @@ namespace iroha {
       auto &account_id = command.accountId();
       auto &key = command.key();
       auto &value = command.value();
-      std::string json_value = makeJsonString(value);
+      std::string json_value = postgresDetailValue(value);
 
       StatementExecutor executor(set_account_detail_statements_,
                                  do_validation,

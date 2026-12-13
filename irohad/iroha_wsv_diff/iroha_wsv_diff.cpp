@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "ametsuchi/impl/account_detail_json.hpp"
 #include "ametsuchi/impl/pool_wrapper.hpp"
 #include "ametsuchi/impl/rocksdb_common.hpp"
 #include "common/result_try.hpp"
@@ -862,7 +863,8 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
                     jso = &((*jso)[std::string(subkey)]);
                   } while (key.size());
                   std::string unquoted_val(val);
-                  unquote(unquoted_val);
+                  if (val.find('\0') == string_view::npos)
+                    unquote(unquoted_val);
                   *jso = unquoted_val;
                   assert(key.empty());
                 } else if (key_starts_with_and_drop(RDB_GRANTABLE_PER)) {
@@ -1202,7 +1204,8 @@ bool Wsv::from_postgres(soci::session &sql) {
     Account acc_to_insert;
     acc_to_insert.name = std::move(account_id);
     acc_to_insert.quorum = std::move(quorum);
-    acc_to_insert.details_json = json::parse(data);
+    acc_to_insert.details_json =
+        json::parse(publicPostgresDetails(std::move(data)));
     auto const inserted [[maybe_unused]] =
         dom.accounts.insert(acc_to_insert).second;
     assert(inserted && "Account was not inserted");
