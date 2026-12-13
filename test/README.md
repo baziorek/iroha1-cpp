@@ -1,3 +1,31 @@
 # Tests
 
+## Linux release packages
+
+After the Release build and `cpack` have produced the three component `.deb`
+files, run the following in a **fresh disposable Ubuntu job container as root**:
+
+```sh
+test/packaging/make-upgrade-debs.sh build build/upgrade-test
+test/packaging/check-debs.sh build build/upgrade-test \
+    vcpkg-build/installed/x64-linux "${features:-normal}"
+```
+
+The first command reruns the real DEB generator twice against the build's
+daemon binaries with test versions, outside the publishable `build/*.deb`
+set. The second checks package names, compiles and runs an external SDK
+consumer from the staged Release `.deb`, and upgrades the installed RC
+daemon to the final through APT without a downgrade or uninstall. The
+producer and consumer can run in separate containers: only the `.deb`
+files, matching third-party vcpkg prefix and `test/packaging` are needed
+on the consumer side. Test each variant in its own clean container.
+To exercise different RC and final binaries, pass a third argument to
+`make-upgrade-debs.sh`: a separate build directory containing the RC
+payload and the corrected Debian packaging rules.
+
+This qualifies **newly generated** `1.6.1~rc2` → `1.6.1` packages; it does
+not rewrite the historical release. The published `1.6.1.rc2` Debian
+version sorts *after* the published final `1.6.1`: APT treats that specific
+pair as a downgrade, not an upgrade.
+
 <!-- TODO l4l 06/03/18: IR-1078 -->
