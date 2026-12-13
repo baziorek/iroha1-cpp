@@ -31,3 +31,19 @@ See the [one-time APT replacement procedure](../docs/source/maintenance/debian-r
 for installations of those historical packages.
 
 <!-- TODO l4l 06/03/18: IR-1078 -->
+
+## Peak memory of committed block reads (Linux)
+
+With `TESTING=ON` and `BENCHMARKING=ON`, build `bm_committed_block_reads`
+and run each mode in a fresh process:
+
+```sh
+/usr/bin/time -v build/benchmark_bin/bm_committed_block_reads bounded
+/usr/bin/time -v build/benchmark_bin/bm_committed_block_reads single-batch
+```
+
+Both runs decode the same 4,999 historical Sxxanet blocks and check callback
+height order. On the local x86-64 qualification run both delivered 8,653,937
+protobuf bytes. Peak process RSS was 15,668 KiB with the production reader
+(100 blocks per fetch) versus 108,704 KiB when retaining one batch. This
+measures the block-read/notification path, not total daemon or database RSS.

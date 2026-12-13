@@ -5,6 +5,8 @@
 
 #include "ametsuchi/impl/postgres_block_storage.hpp"
 #include "ametsuchi/impl/postgres_block_storage_factory.hpp"
+#include "ametsuchi/impl/in_memory_block_storage.hpp"
+#include "ametsuchi/impl/storage_base.hpp"
 
 #include <soci/soci.h>
 
@@ -191,6 +193,16 @@ TEST_F(PostgresBlockStorageTest, FetchBlocksDbError) {
       fetched;
   ASSERT_NO_THROW(fetched = block_storage_->fetchBlocks({height_}));
   ASSERT_TRUE(fetched.empty());
+
+  InMemoryBlockStorage staged;
+  for (auto h : {height_, height_ + 1}) {
+    ASSERT_TRUE(staged.insert(clone(TestBlockBuilder().height(h).build())));
+  }
+  std::vector<decltype(height_)> delivered;
+  IROHA_ASSERT_RESULT_VALUE(notifyCommittedBlocks(
+      *block_storage_, staged, height_ - 1, height_ + 1,
+      [&](auto block) { delivered.emplace_back(block->height()); }));
+  EXPECT_THAT(delivered, testing::ElementsAre(height_, height_ + 1));
 }
 
 /**

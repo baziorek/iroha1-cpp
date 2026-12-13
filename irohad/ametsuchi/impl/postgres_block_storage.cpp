@@ -134,10 +134,10 @@ PostgresBlockStorage::parseBlock(
 boost::optional<std::unique_ptr<shared_model::interface::Block>>
 PostgresBlockStorage::fetch(
     shared_model::interface::types::HeightType height) const {
-  soci::session sql(*pool_wrapper_->connection_pool_);
   using QueryTuple = boost::tuple<boost::optional<std::string>>;
   QueryTuple row;
   try {
+    soci::session sql(*pool_wrapper_->connection_pool_);
     sql << "SELECT block_data FROM " << table_name_
         << " WHERE height = :height",
         soci::use(height), soci::into(row);
@@ -173,11 +173,7 @@ PostgresBlockStorage::fetchBlocks(
     heights_list += std::to_string(heights[i]);
   }
 
-  // Session acquisition and rowset construction must stay inside the
-  // error boundary: SOCI executes the SELECT while the rowset is built,
-  // so a database failure there would otherwise escape fetchBlocks()
-  // uncaught - including from the post-commit notification path in
-  // StorageBase::commit, after the world state was already persisted.
+  // SOCI executes the SELECT while constructing the rowset.
   try {
     soci::session sql(*pool_wrapper_->connection_pool_);
     using QueryTuple =
