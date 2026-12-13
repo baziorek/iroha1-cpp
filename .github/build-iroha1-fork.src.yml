@@ -111,5 +111,5 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTESTING=ON \
             -DCMAKE_TOOLCHAIN_FILE="$PWD/vcpkg-build/scripts/buildsystems/vcpkg.cmake"
-          cmake --build build --target irohad iroha-cli iroha_lib_test --parallel 3
+          cmake --build build --target irohad iroha-cli iroha_lib_test --parallel 3 -- -k 0
           ctest --test-dir build -R '^module_iroha_lib_test$' --no-tests=error --output-on-failure
