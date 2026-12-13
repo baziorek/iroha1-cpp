@@ -91,10 +91,11 @@ namespace {
   TEST_F(BurrowReceiptParity,
          NativeReturnsIdenticalOrderedBytesAndEnforcesScope) {
     const Reader readers[] = {
-        {kUser, kDomain, {Role::kCallEngine, Role::kGetMyEngineReceipts}, true},
+        {kUser, kDomain, {Role::kCallEngine, Role::kGetMyEngineReceipts,
+                         Role::kAddAssetQty, Role::kTransfer}, true},
         {"other",
          kDomain,
-         {Role::kCallEngine, Role::kGetMyEngineReceipts},
+         {Role::kCallEngine, Role::kGetMyEngineReceipts, Role::kReceive},
          false},
         {"local",
          kDomain,
@@ -142,8 +143,12 @@ namespace {
 
       // Indices 2 and 10 distinguish numeric ordering from storage key
       // ordering.
-      auto target = baseTx().createdTime(target_time);
-      for (int i = 0; i <= 10; ++i) {
+      // The recipient is also in the history index, but is not the creator
+      // and must not see the receipts with only the "my receipts" permission.
+      auto target = baseTx().createdTime(target_time)
+                        .addAssetQuantity(kAssetId, "1")
+                        .transferAsset(kUserId, "other@" + kDomain, kAssetId, "", "1");
+      for (int i = 2; i <= 10; ++i) {
         target = (i == 2 || i == 10)
             ? target.callEngine(
                   kUserId, callee, EvmCodeHexStringView{i == 2 ? "20" : "10"})
