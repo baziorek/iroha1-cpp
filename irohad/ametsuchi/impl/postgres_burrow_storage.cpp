@@ -129,7 +129,7 @@ Result<void, std::string> PostgresBurrowStorage::storeLog(
               "  returning call_id"
               ")"
               "insert into burrow_tx_logs (call_id, address, data) "
-              "select call_id, :address, :data from "
+              "select call_id, lower(:address), :data from "
               "("
               "  ("
               "    select * from inserted_call_id"

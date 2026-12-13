@@ -87,6 +87,12 @@ Retrieve a receipt of a CallEngine command.
 Similar to the eth.GetTransactionReceipt API call of Ethereum JSON RPC API.
 Allows to access the event log created during computations inside the EVM.
 
+Receipts are returned in command-index order. Within a receipt, logs and
+their topics retain emission order. Log addresses are lowercase hex on both
+PostgreSQL and RocksDB, including when reading older PostgreSQL records.
+Contracts that use the JSON bytes returned by Burrow's ``getEngineReceipts``
+must run on a network where all validating nodes use this representation.
+
 Request Schema
 --------------
 
@@ -145,7 +151,7 @@ Response Structure
     "call_result.result_data", "the value returned by the contract", "string in hex representation", "00"
     "contract_address", "EVM address of a newly deployed contract", "20-bytes string in hex representation", "7C370993FD90AF204FD582004E2E54E6A94F2651"
     "logs", "Array of EVM event logs created during smart contract execution.", "see below", "see below"
-    "logs.[].address", "the contract caller EVM address", "20-bytes string in hex representation", "577266A3CE7DD267A4C14039416B725786605FF4"
+    "logs.[].address", "EVM address that emitted the log", "20 bytes in lowercase hex", "577266a3ce7dd267a4c14039416b725786605ff4"
     "logs.[].data", "the logged data", "hex string", "0000000000000000000000007203DF5D7B4F198848477D7F9EE080B207E544DD000000000000000000000000000000000000000000000000000000000000006D"
     "logs.[].topics", "log topic as in Ethereum", "32-byte strings", "[3990DB2D31862302A685E8086B5755072A6E2B5B780AF1EE81ECE35EE3CD3345, 000000000000000000000000969453762B0C739DD285B31635EFA00E24C25628]"
 

@@ -1589,7 +1589,7 @@ namespace iroha {
               engine_calls.created_address,
               engine_calls.engine_response,
               burrow_tx_logs.log_idx,
-              burrow_tx_logs.address,
+              lower(burrow_tx_logs.address),
               burrow_tx_logs.data,
               burrow_tx_logs_topics.topic,
               has_perms.perm

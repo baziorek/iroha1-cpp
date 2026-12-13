@@ -120,7 +120,7 @@ class PostgresBurrowStorageTest : public testing::Test {
 
 TEST_F(PostgresBurrowStorageTest, Store2LogsWithNoTopics) {
   // given
-  const std::string addr{"mytischi"};
+  const std::string addr{"aBcD"};
   const std::string data1{"achtung"};
   const std::string data2{"semki"};
 
@@ -133,7 +133,7 @@ TEST_F(PostgresBurrowStorageTest, Store2LogsWithNoTopics) {
 
   // then
   checkEngineCalls();
-  checkLogs({log1, log2});
+  checkLogs({LogData{"abcd", data1, {}}, LogData{"abcd", data2, {}}});
 }
 
 TEST_F(PostgresBurrowStorageTest, StoreLogWith3Topics) {
