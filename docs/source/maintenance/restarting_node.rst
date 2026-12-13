@@ -44,6 +44,17 @@ Dropping WSV
 By default Iroha reuses WSV state on startup, so there is no need in `--reuse_state` flag anymore. However, it is left for backward compatibility.
 If you want to drop WSV state, start Iroha with '--drop_state' flag. Given this flag, Iroha will reset and overwrite the state database.
 
+.. warning::
+   When PostgreSQL also holds the blocks (``block_store_path`` is omitted),
+   dropping the working database removes its ``blocks`` table too. Do not
+   use ``--drop_state`` on the only copy of that ledger. Back up the entire
+   database and verify restoration in isolation first.
+
+The Linux acceptance harness in ``test/system/upgrade/`` exercises stopped
+1.6.0 nodes, replay into the candidate, catch-up to an idle network, and a
+subsequent restart. Its README distinguishes PostgreSQL flat-file and native
+block stores from RocksDB. It does not qualify a rolling, mixed-version upgrade.
+
 State Database Schema version
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
