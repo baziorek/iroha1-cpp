@@ -10,6 +10,11 @@ add_subdirectory(iroha_lib_tls)
 add_subdirectory(pipeline)
 add_subdirectory(validation)
 
+if(USE_LIBURSA)
+  addtest(ursa_ledger_test ursa_ledger_test.cpp)
+  target_link_libraries(ursa_ledger_test acceptance_fixture integration_framework ursa_cryptography)
+endif()
+
 if (USE_BTF)
   add_subdirectory(binary)
 endif()
