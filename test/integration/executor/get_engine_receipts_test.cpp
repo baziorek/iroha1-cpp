@@ -3,20 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "integration/executor/executor_fixture.hpp"
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
 
 #include <optional>
 #include <string_view>
-
-#include <gmock/gmock.h>
-#include <gtest/gtest.h>
 #include <utility>
+
 #include "ametsuchi/burrow_storage.hpp"
 #include "ametsuchi/impl/block_index.hpp"
+#include "ametsuchi/impl/rocksdb_common.hpp"
+#include "ametsuchi/impl/rocksdb_specific_query_executor.hpp"
 #include "backend/protobuf/queries/proto_get_engine_receipts.hpp"
 #include "backend/protobuf/queries/proto_query.hpp"
 #include "framework/call_engine_tests_common.hpp"
 #include "framework/common_constants.hpp"
+#include "integration/executor/executor_fixture.hpp"
 #include "integration/executor/query_permission_test.hpp"
 #include "interfaces/query_responses/engine_receipt.hpp"
 #include "module/irohad/ametsuchi/mock_vm_caller.hpp"
@@ -298,6 +300,29 @@ TEST_P(GetEngineReceiptsBasicTest, DeployWithNoLogs) {
   std::string tx_hash = createAndCommitTx(kUserId, {cmd}).assumeValue();
 
   checkReceiptsForTx(kUserId, tx_hash, {cmd});
+}
+
+TEST_P(GetEngineReceiptsBasicTest, LegacyRocksDbStatusResolvesTheCreator) {
+  using namespace iroha::ametsuchi;
+  auto &backend = getBackendParam();
+  if (backend.getType() != ExecutorTestParam::ExecutorType::kRocksDb)
+    GTEST_SKIP() << "RocksDB on-disk compatibility";
+  getItf().createUserWithPerms(kUser,
+                               kDomain,
+                               PublicKeyHexStringView{kUserKeypair.publicKey()},
+                               {Role::kCallEngine, Role::kGetMyEngineReceipts});
+  const auto cmd = makeDeployCmd(kUserId, kAddress1, kContractCode, {});
+  const auto hash = createAndCommitTx(kUserId, {cmd}).assumeValue();
+  auto query = std::dynamic_pointer_cast<RocksDbSpecificQueryExecutor>(
+      backend.getExecutorItfParam().query_executor);
+  ASSERT_TRUE(query);
+  RocksDbCommon common(query->getTxContext());
+  common.valueBuffer() =
+      std::format("T#{}#0#123", backend.block_storage_.size());
+  auto written = forTransactionStatus<kDbOperation::kPut>(
+      common, shared_model::crypto::Hash::fromHexString(hash));
+  IROHA_ASSERT_RESULT_VALUE(written);
+  checkReceiptsForTx(kUserId, hash, {cmd});
 }
 
 /**

@@ -2,14 +2,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <array>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <nlohmann/json.hpp>
 
+#include "ametsuchi/mutable_storage.hpp"
+#include "ametsuchi/storage.hpp"
 #include "backend/protobuf/query_responses/proto_query_response.hpp"
 #include "common/hexutils.hpp"
 #include "common/std_format.hpp"
 #include "framework/integration_framework/integration_test_framework.hpp"
+#include "framework/integration_framework/iroha_instance.hpp"
+#include "framework/integration_framework/test_irohad.hpp"
+#include "framework/result_gtest_checkers.hpp"
 #include "integration/acceptance/acceptance_fixture.hpp"
+#include "module/shared_model/builders/protobuf/block.hpp"
 
 namespace {
   using namespace common_constants;
@@ -53,6 +60,76 @@ namespace {
           });
     }
   };
+
+  TEST_F(BurrowReceiptParity, NativeReadsPreviousBlockBeforeBatchCommit) {
+    const auto deploy =
+        complete(baseTx(kAdminId).callEngine(kAdminId, std::nullopt, kProbe),
+                 kAdminKeypair);
+    const auto logged_time = getUniqueTime();
+    const auto read_time = getUniqueTime();
+    std::optional<std::string> reference;
+    for (const auto backend :
+         {iroha::StorageType::kPostgres, iroha::StorageType::kRocksDb}) {
+      SCOPED_TRACE(backend == iroha::StorageType::kPostgres ? "PostgreSQL"
+                                                            : "RocksDB");
+      IntegrationTestFramework itf(1, backend);
+      itf.setInitialState(kAdminKeypair)
+          .sendTxAwait(deploy, CHECK_TXS_QUANTITY(1));
+      iroha::protocol::EngineReceipt deployment;
+      ASSERT_NO_FATAL_FAILURE(readReceipt(itf, deploy, deployment));
+      ASSERT_FALSE(deployment.contract_address().empty());
+      const EvmCalleeHexStringView callee{deployment.contract_address()};
+      const auto logged =
+          complete(baseTx(kAdminId).createdTime(logged_time).callEngine(
+                       kAdminId, callee, EvmCodeHexStringView{"20"}),
+                   kAdminKeypair);
+      const auto input =
+          std::format("e46a016a{:064x}{:064x}{}",
+                      32,
+                      64,
+                      iroha::bytestringToHexstring(logged.hash().hex()));
+      const auto read =
+          complete(baseTx(kAdminId).createdTime(read_time).callEngine(
+                       kAdminId, callee, EvmCodeHexStringView{input}),
+                   kAdminKeypair);
+
+      auto storage = itf.getIrohaInstance().getTestIrohad()->getStorage();
+      auto executor = storage->createCommandExecutor();
+      IROHA_ASSERT_RESULT_VALUE(executor);
+      auto batch =
+          storage->createMutableStorage(std::move(executor).assumeValue());
+      IROHA_ASSERT_RESULT_VALUE(batch);
+      auto &staged = batch.assumeValue();
+      for (const auto &tx : {logged, read}) {
+        const auto tip = staged->getTopBlockInfo().value();
+        const auto block = shared_model::proto::BlockBuilder()
+                               .transactions(std::array{tx})
+                               .prevHash(tip.top_hash)
+                               .height(tip.height + 1)
+                               .createdTime(getUniqueTime())
+                               .build()
+                               .signAndAddSignature(kAdminKeypair)
+                               .finish();
+        ASSERT_TRUE(staged->apply(clone(block)));
+      }
+      IROHA_ASSERT_RESULT_VALUE(storage->commit(std::move(staged)));
+
+      iroha::protocol::EngineReceipt outer;
+      ASSERT_NO_FATAL_FAILURE(readReceipt(itf, read, outer));
+      const auto bytes =
+          iroha::hexstringToBytestring(outer.call_result().result_data());
+      ASSERT_TRUE(bytes);
+      if (!reference) {
+        const auto receipts = nlohmann::json::parse(*bytes);
+        ASSERT_EQ(receipts.size(), 1);
+        EXPECT_EQ(receipts.at(0).at("caller"), kAdminId);
+        ASSERT_EQ(receipts.at(0).at("logs").size(), 2);
+        reference = *bytes;
+      } else {
+        EXPECT_EQ(*bytes, *reference);
+      }
+    }
+  }
 
   void checkOrderedReceipts(const std::string &bytes,
                             const std::string &callee) {

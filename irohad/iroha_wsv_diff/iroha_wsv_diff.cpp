@@ -4,10 +4,11 @@
  */
 
 #include <gflags/gflags.h>
-#include <format>
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -678,8 +679,7 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
   /// (tx_hash, cmd_index, ordinal) identities after the scan so that
   /// equivalent histories compare equal regardless of id allocation.
   struct EngineLogEntry {
-    size_t ix;
-    std::string log_idx;
+    uint64_t log_idx;
     std::string address;
     std::string data;
   };
@@ -985,15 +985,23 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
           } else if (key_starts_with_and_drop(RDB_LOGS)) {
             if (has_params()) {
               auto const call_id = get_unquoted_key(key);
-              auto const ix = get_unquoted_key(key);
-              // value format: "<log_idx>#<address>#<data>"
+              // Legacy keys end in a timestamp. Only the ID in the value
+              // records emission order on both old and new stores.
               auto const sep1 = val.find('#');
               auto const sep2 =
                   sep1 == string_view::npos ? sep1 : val.find('#', sep1 + 1);
               if (sep1 != string_view::npos && sep2 != string_view::npos) {
+                uint64_t log_idx;
+                const auto end = val.data() + sep1;
+                const auto [ptr, ec] =
+                    std::from_chars(val.data(), end, log_idx);
+                if (ec != std::errc{} || ptr != end) {
+                  std::cerr << "Invalid CallEngine log ID: " << val << '\n';
+                  engine_incomplete = true;
+                  return false;
+                }
                 engine_call_logs[std::string(call_id)].push_back(
-                    {std::stoull(std::string(ix)),
-                     std::string(val.substr(0, sep1)),
+                    {log_idx,
                      std::string(val.substr(sep1 + 1, sep2 - sep1 - 1)),
                      std::string(val.substr(sep2 + 1))});
               } else {
@@ -1103,11 +1111,11 @@ bool Wsv::from_rocksdb(RocksDbCommon &rdbc) {
       engine_incomplete = true;
       continue;
     }
-    std::sort(logs.begin(), logs.end(), by_ix);
+    std::ranges::sort(logs, {}, &EngineLogEntry::log_idx);
     size_t ordinal = 0;
-    for (auto const &[ix, log_idx, address, data] : logs) {
+    for (auto const &[log_idx, address, data] : logs) {
       auto const prefix = call_it->second + "|" + std::to_string(ordinal++);
-      if (!log_logical.emplace(log_idx, prefix).second)
+      if (!log_logical.emplace(std::to_string(log_idx), prefix).second)
         engine_incomplete = true;
       engine_entries.insert("log|" + prefix + "|" + address + "|" + data);
     }

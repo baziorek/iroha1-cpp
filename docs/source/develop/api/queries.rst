@@ -93,6 +93,14 @@ PostgreSQL and RocksDB, including when reading older PostgreSQL records.
 Contracts that use the JSON bytes returned by Burrow's ``getEngineReceipts``
 must run on a network where all validating nodes use this representation.
 
+When replaying blocks together, a contract can read receipts from an earlier
+block in the same batch, just as on a node that committed the blocks one at a
+time. RocksDB records the transaction creator in new committed status entries;
+older entries still resolve the creator from the corresponding committed block.
+New RocksDB logs are keyed by their emission ID, not by the node's clock.
+Existing logs retain their stored IDs; no reindex is needed. A log already
+overwritten by an older writer cannot be recovered from the WSV alone.
+
 On PostgreSQL each new topic has a stored position within its log. On first
 startup with an older PostgreSQL WSV, the node records the topic order that the
 previous implementation could observe (physical row order within each log).

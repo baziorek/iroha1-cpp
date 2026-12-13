@@ -1016,34 +1016,37 @@ operator()(
         "GetEngineReceipts failed: {}",
         result.assumeError().description);
   } else if (result.assumeValue() && result.assumeValue()->starts_with("T#")) {
-    auto const &[tx_status, tx_height_str, tx_index_str, tx_ts] =
-        staticSplitId<4ull>(*result.assumeValue(), "#");
-    uint64_t tx_height = 0;
-    uint64_t tx_index = 0;
-    std::from_chars(tx_height_str.data(),
-                    tx_height_str.data() + tx_height_str.size(),
-                    tx_height);
-    std::from_chars(tx_index_str.data(),
-                    tx_index_str.data() + tx_index_str.size(),
-                    tx_index);
-
-    auto opt_block = block_store_.fetch(tx_height);
-    if (not opt_block) {
-      return makeError<QueryExecutorResult>(
-          ErrorCodes::kGetReceipts,
-          "GetEngineReceipts failed: Failed to retrieve block {}",
-          tx_height);
+    auto const &[tx_status, height, index, ts, creator] =
+        staticSplitId<5>(*result.assumeValue(), "#");
+    if (!creator.empty()) {
+      tx_creator = creator;
+    } else {
+      // Older entries predate the creator field and refer to durable blocks.
+      uint64_t tx_height, tx_index;
+      auto parse = [](std::string_view text, uint64_t &n) {
+        if (text.empty())
+          return false;
+        const auto end = text.data() + text.size();
+        const auto [ptr, ec] = std::from_chars(text.data(), end, n);
+        return ec == std::errc{} && ptr == end;
+      };
+      if (!parse(height, tx_height) || !parse(index, tx_index))
+        return makeError<QueryExecutorResult>(
+            ErrorCodes::kGetReceipts,
+            "Invalid transaction position for {}",
+            query.txHash());
+      auto block = block_store_.fetch(tx_height);
+      if (!block || tx_index >= (*block)->transactions().size()
+          || (*block)->transactions()[tx_index].hash() != tx_hash) {
+        return makeError<QueryExecutorResult>(
+            ErrorCodes::kGetReceipts,
+            "Cannot resolve transaction {} at block {}, index {}",
+            query.txHash(),
+            tx_height,
+            tx_index);
+      }
+      tx_creator = (*block)->transactions()[tx_index].creatorAccountId();
     }
-    auto const &txs = opt_block.value()->transactions();
-    if (tx_index >= txs.size()) {
-      return makeError<QueryExecutorResult>(
-          ErrorCodes::kGetReceipts,
-          "GetEngineReceipts failed: Failed to retrieve transaction {} "
-          "from block {}",
-          tx_index,
-          tx_height);
-    }
-    tx_creator = txs[tx_index].creatorAccountId();
   }
 
   std::string_view tx_creator_domain;
