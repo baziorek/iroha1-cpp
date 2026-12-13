@@ -72,6 +72,7 @@ namespace iroha::ametsuchi {
         MutableStoragePredicate predicate);
 
     boost::optional<std::shared_ptr<const iroha::LedgerState>> ledger_state_;
+    const shared_model::interface::types::HeightType initial_height_;
 
     DatabaseTransaction &db_tx_;
     std::unique_ptr<WsvCommand> wsv_command_;

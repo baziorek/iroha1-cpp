@@ -33,6 +33,8 @@ namespace iroha::ametsuchi {
       std::unique_ptr<BlockStorage> block_storage,
       logger::LoggerManagerTreePtr log_manager)
       : ledger_state_(std::move(ledger_state)),
+        initial_height_(ledger_state_ ? (*ledger_state_)->top_block_info.height
+                                      : 0),
         db_tx_(command_executor->dbSession()),
         wsv_command_(std::move(wsv_command)),
         peer_query_(std::move(peer_query)),
@@ -153,9 +155,25 @@ namespace iroha::ametsuchi {
     if (not ledger_state_) {
       return "Tried to commit mutable storage with no blocks applied.";
     }
-    return block_storage_->forEach([&block_storage](auto const &block)
+    return block_storage_->forEach([this, &block_storage](auto const &block)
                                        -> expected::Result<void, std::string> {
       if (not block_storage.insert(block)) {
+        // A previous attempt can persist the block and then fail its WSV
+        // commit. Only the exact ledger block makes this append idempotent.
+        if (block->height() <= initial_height_) {
+          return std::format("Block {} was already applied", block->height());
+        }
+        try {
+          auto stored = block_storage.fetch(block->height());
+          if (stored && *stored && (*stored)->height() == block->height()
+              && (*stored)->hash() == block->hash()) {
+            return {};
+          }
+        } catch (const std::exception &e) {
+          return std::format("Could not verify existing block {}: {}",
+                             block->height(),
+                             e.what());
+        }
         return std::format("Failed to insert block {}", *block);
       }
       return {};
