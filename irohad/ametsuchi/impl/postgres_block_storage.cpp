@@ -17,6 +17,15 @@ using namespace iroha::ametsuchi;
 
 using shared_model::interface::types::HeightType;
 
+boost::optional<std::unique_ptr<shared_model::interface::Block>>
+iroha::ametsuchi::fetchBlockWithSession(const BlockStorage &store,
+                                        soci::session &sql,
+                                        HeightType height) {
+  if (auto pg = dynamic_cast<const PostgresBlockStorage *>(&store))
+    return pg->fetch(sql, height);
+  return store.fetch(height);
+}
+
 iroha::expected::Result<std::unique_ptr<PostgresBlockStorage>, std::string>
 PostgresBlockStorage::create(
     std::shared_ptr<PoolWrapper> pool_wrapper,

@@ -18,6 +18,12 @@
 
 namespace iroha {
   namespace ametsuchi {
+    // Reuse a held session for native blocks; file-backed stores need no SQL.
+    boost::optional<std::unique_ptr<shared_model::interface::Block>>
+    fetchBlockWithSession(const BlockStorage &store,
+                          soci::session &sql,
+                          shared_model::interface::types::HeightType height);
+
     class PostgresBlockStorage : public BlockStorage {
      public:
       using BlockTransportFactory = shared_model::proto::ProtoBlockFactory;

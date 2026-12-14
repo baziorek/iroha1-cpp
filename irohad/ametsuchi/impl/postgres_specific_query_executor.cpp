@@ -304,9 +304,7 @@ namespace iroha {
     PostgresSpecificQueryExecutor::fetchQueryBlock(
         const BlockStorage &store,
         shared_model::interface::types::HeightType height) const {
-      if (auto pg = dynamic_cast<const PostgresBlockStorage *>(&store))
-        return pg->fetch(sql_, height);
-      return store.fetch(height);
+      return fetchBlockWithSession(store, sql_, height);
     }
 
     template <typename RangeGen, typename Pred, typename OutputIterator>

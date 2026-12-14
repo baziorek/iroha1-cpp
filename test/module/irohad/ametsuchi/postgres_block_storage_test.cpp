@@ -13,6 +13,7 @@
 
 #include "ametsuchi/impl/in_memory_block_storage.hpp"
 #include "ametsuchi/impl/k_times_reconnection_strategy.hpp"
+#include "ametsuchi/impl/postgres_block_query.hpp"
 #include "ametsuchi/impl/postgres_block_storage_factory.hpp"
 #include "ametsuchi/impl/postgres_options.hpp"
 #include "ametsuchi/impl/postgres_specific_query_executor.hpp"
@@ -92,6 +93,20 @@ class PostgresBlockStorageTest : public ::testing::Test {
     block_storage_ = nullptr;
     pool_wrapper_ = nullptr;
     IROHA_ASSERT_RESULT_VALUE(PgConnectionInit::dropWorkingDatabase(options_));
+  }
+
+  template <typename Read>
+  void withoutSpareConnection(Read read) {
+    std::vector<std::unique_ptr<soci::session>> other_queries;
+    for (int i = 1; i < pool_size_; ++i)
+      other_queries.emplace_back(
+          std::make_unique<soci::session>(*pool_wrapper_->connection_pool_));
+    auto result = std::async(std::launch::async, std::move(read));
+    const auto status = result.wait_for(std::chrono::seconds(5));
+    // Let a regressing reader finish instead of hanging the suite.
+    other_queries.clear();
+    EXPECT_EQ(status, std::future_status::ready);
+    result.get();
   }
 
   std::shared_ptr<shared_model::proto::ProtoBlockFactory> block_factory_;
@@ -178,23 +193,31 @@ TEST_F(PostgresBlockStorageTest, ReceiptReadsNeedNoSparePoolConnection) {
   ReceiptReader query(
       sql, *block_storage_, nullptr, nullptr, nullptr, storage_logger_);
   query.setReceiptStaging(staged);
-  std::vector<std::unique_ptr<soci::session>> other_queries;
-  for (int i = 1; i < pool_size_; ++i)
-    other_queries.emplace_back(
-        std::make_unique<soci::session>(*pool_wrapper_->connection_pool_));
-
-  auto result = std::async(std::launch::async, [&] {
+  withoutSpareConnection([&] {
     for (auto height : {height_, height_ + 1}) {
       auto resolved =
           query.receiptTransaction(*block_storage_, height, tx.hash());
       EXPECT_EQ(resolved->hash(), tx.hash());
     }
   });
-  const auto status = result.wait_for(std::chrono::seconds(5));
-  other_queries
-      .clear();  // Let a regressing reader finish instead of hanging the suite.
-  EXPECT_EQ(status, std::future_status::ready);
-  result.get();
+}
+
+TEST_F(PostgresBlockStorageTest, BlockLoaderQueryNeedsNoSparePoolConnection) {
+  auto block = TestBlockBuilder().height(height_).build();
+  ASSERT_TRUE(block_storage_->insert(clone(block)));
+  PostgresBlockQuery query(
+      std::make_unique<soci::session>(*pool_wrapper_->connection_pool_),
+      *block_storage_,
+      storage_logger_);
+  withoutSpareConnection([&] {
+    auto found = query.getBlock(height_);
+    IROHA_ASSERT_RESULT_VALUE(found);
+    EXPECT_EQ(found.assumeValue()->blob(), block.blob());
+    auto missing = query.getBlock(height_ + 1);
+    IROHA_ASSERT_RESULT_ERROR(missing);
+    EXPECT_EQ(missing.assumeError().code,
+              BlockQuery::GetBlockError::Code::kNoBlock);
+  });
 }
 
 /**
