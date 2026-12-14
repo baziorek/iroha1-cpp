@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include <google/protobuf/util/json_util.h>
+
 #include "cryptography/ed25519_sha3_impl/internal/ed25519_impl.hpp"
 #include "iroha-lib/model/Query.hpp"
 #include "iroha-lib/model/Tx.hpp"
@@ -250,7 +252,7 @@ int main(int argc, char **argv) {
       startupVotes(argv[2]);
       return 0;
     }
-    require(argc >= 4, "usage: upgrade_probe send|snapshot HOST PORT ...");
+    require(argc >= 4, "usage: upgrade_probe send|snapshot|receipt HOST PORT ...");
     auto key = readKey(account);
     iroha_lib::GrpcClient client(argv[2], std::stoul(argv[3]));
     if (argc == 5 && std::string(argv[1]) == "send") {
@@ -265,6 +267,18 @@ int main(int argc, char **argv) {
       }
     } else if (argc == 7 && std::string(argv[1]) == "snapshot") {
       snapshot(client, key, std::stoull(argv[4]), argv[5], argv[6]);
+    } else if (argc == 5 && std::string(argv[1]) == "receipt") {
+      auto q = iroha_lib::Query(key, now(), account)
+                   .getEngineReceipts(argv[4])
+                   .signAndAddSignature();
+      wire::QueryResponse r;
+      check(client.sendQuery(q, &r));
+      require(r.has_engine_receipts_response(), r.ShortDebugString());
+      std::string json;
+      require(google::protobuf::util::MessageToJsonString(
+                  r.engine_receipts_response(), &json).ok(),
+              "could not encode receipt");
+      std::cout << json << std::endl;
     } else {
       throw std::runtime_error("invalid upgrade probe arguments");
     }

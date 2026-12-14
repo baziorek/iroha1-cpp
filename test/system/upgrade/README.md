@@ -18,8 +18,20 @@ test/system/upgrade/run.sh postgres build startup
 test/system/upgrade/run.sh postgres build failed-commit
 ```
 
+For the legacy Burrow case, use an amd64 runner with Go installed and a
+Burrow-enabled candidate (replaying `CallEngine` needs the VM):
+
+```sh
+docker pull hyperledger/iroha-burrow@sha256:9a2f531d29b043e2df6db33042b3323b4f51654b842442e39f88905cc29fdd81
+go install github.com/golang/protobuf/protoc-gen-go@v1.5.4
+export PATH="$(go env GOPATH)/bin:$PATH"
+cmake -S . -B build -DUSE_BURROW=ON
+cmake --build build --target irohad iroha-cli upgrade_probe
+test/system/upgrade/run.sh postgres build legacy-burrow
+```
+
 CI: run these as exit-code gates after the Linux Release build, not in the
-default unit-test suite. Pin `OLD_IMAGE`, `POSTGRES_IMAGE` and `RUNTIME_IMAGE`
+default unit-test suite. Pin `OLD_IMAGE`, `OLD_BURROW_IMAGE`, `POSTGRES_IMAGE` and `RUNTIME_IMAGE`
 to approved image digests on the runner. The harness never pulls implicitly.
 Containers and the internal network are identified by a per-run UUID; stores
 and generated keys live in a new private subdirectory of the build directory.
@@ -28,21 +40,28 @@ The exit trap deletes those resources; retain stdout/stderr for evidence.
 ## What is compared
 
 Four old nodes share a newly signed genesis, then commit a real transaction
-at height 2. Each node is stopped. PostgreSQL with `block_store_path` rebuilds
+at height 2. Each node is stopped. **Before rebuilding**, the candidate starts
+alone against peer 0's unchanged directory, config and old WSV on **all three
+layouts**, without genesis, drop, overwrite or a schema-version bypass. It
+must serve the same height, hash, balance and committed old transaction and
+must not reapply any blocks. The other stopped nodes are untouched. For just
+this first, short check, pass `reuse` as the third argument.
+
+Next, PostgreSQL with `block_store_path` rebuilds
 its WSV from the old flat files; RocksDB rebuilds its WSV from the old RocksDB
-block store. The first candidate start on those paths uses `--drop_state` but
+block store. The rebuild on those paths uses `--drop_state` but
 **not** `--overwrite_ledger`, `--genesis_block` or a forced schema version.
 
 **PostgreSQL-native blocks need a different procedure.** `--drop_state` drops
 the entire working database: never apply it to the only copy of `blocks`.
-The `postgres-native` case retains the old database, initializes an empty
+The `postgres-native` rebuild retains the source databases, initializes an empty
 candidate database offline at the *original* genesis (`--exit_after_init`),
 then restores `pg_dump --data-only -t public.blocks` from the stopped old
 node into the candidate's emptied blocks table in a single transaction.
 Normal startup verifies genesis against that store and replays its suffix.
-Old WSV tables are not imported. Always back up the entire ledger and check
-restoration on a copy before upgrading. No scenario certifies mixed-version
-consensus, a live database migration, Ursa, or VM compatibility.
+Old WSV tables are not imported during the rebuild. Always back up the entire
+ledger and check restoration on a copy before upgrading. No scenario certifies
+mixed-version consensus, a live database migration, Ursa or general VM compatibility.
 
 The target's cold store stays offline at height 2 while **1,003** real
 single-transaction blocks (one coin each) are committed. A disposable
@@ -79,6 +98,36 @@ will progress. Both modes retain all tip, status, fallback and restart checks.
 
 ## Targeted PostgreSQL cases
 
+* `legacy-burrow`: the normal pinned 1.6.0 daemon reports
+  `1.6.0-3-gd92d2959`, without Burrow. `hyperledger/iroha-burrow:pr-3960`
+  (digest pinned above) reports `1.6.0-hotfix-1-64-g02fb8023 burrow` and
+  writes schema `1.6.0`. The three flat files in `legacy-burrow/` are actual
+  blocks from this image, not SQL fixtures. The isolated one-peer genesis used
+  the repository's **test-only** example keys and granted the admin
+  `can_call_engine`. The old validator committed two signed Torii transactions:
+  each added `1.00` and deployed EVM init code which logged byte `ab`, with
+  topics `aa` (LOG1 at height 2), then `bb,aa` (LOG2 at height 3, 32-byte
+  topics). Old `GetEngineReceipts` returned these logs. Independent old-daemon
+  replays of the two prefixes produced these tips and balances:
+
+  | Height | Old block hash | Balance | Old topic rows (no positions) |
+  | --- | --- | --- | --- |
+  | 2 | `e8d1c5e800bcfcd9838315aaa67f4b6b74e6731d379bb065c1615b4c8f6acf4d` | `1.00` | 1 |
+  | 3 | `8647944ce1163613a5fc309281c5db380de6e888aadc9853d9b1248ab4feeb28` | `2.00` | 3 |
+
+  Against these stopped databases on PostgreSQL 16, an isolated run of
+  `PgConnectionInit::ensureBurrowTopicOrder` assigned position zero at
+  height 2, succeeded a second time, and refused height 3 without changing
+  the legacy columns or rows. This checks the migration itself, not daemon
+  startup.
+
+  Each test run uses the **old** binary to create two independent WSVs from
+  these prefixes and shuts it down cleanly. The candidate must reuse the first
+  in place and serve the preserved singleton receipt. It must exit nonzero on
+  the second with the ambiguity diagnostic, leaving the old topic values and
+  schema unchanged. Only then does a Burrow-enabled candidate rebuild a
+  separate database from a copy of the old blocks and verify the tip,
+  transaction status and both receipts in emission order.
 * `startup`: a FIFO holds the restarting daemon's top-block read *after* its
   internal service binds and *before* its first round switch. The writer
   eventually returns the original, unchanged bytes. Two deterministic cases
@@ -110,7 +159,7 @@ will progress. Both modes retain all tip, status, fallback and restart checks.
   fault. Without another submission or restart the peer must recover the
   correct height, hash, balance and transaction status.
 
-## Local run receipt (Linux x86-64, 2026-12-13)
+## Earlier rebuild/catch-up run (Linux x86-64, 2026-12-13)
 
 The old binary reported `1.6.0-3-gd92d2959` (image digest
 `sha256:5b73be58afa45caee2025410b8cdd880b80be184035cb3f29c6795159f78205c`).

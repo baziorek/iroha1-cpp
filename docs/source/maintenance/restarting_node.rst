@@ -50,10 +50,12 @@ If you want to drop WSV state, start Iroha with '--drop_state' flag. Given this 
    use ``--drop_state`` on the only copy of that ledger. Back up the entire
    database and verify restoration in isolation first.
 
-The Linux acceptance harness in ``test/system/upgrade/`` exercises stopped
-1.6.0 nodes, replay into the candidate, catch-up to an idle network, and a
-subsequent restart. Its README distinguishes PostgreSQL flat-file and native
-block stores from RocksDB. It does not qualify a rolling, mixed-version upgrade.
+The Linux acceptance harness in ``test/system/upgrade/`` starts the candidate
+on a stopped 1.6.0 WSV without dropping or replaying it on PostgreSQL (both
+flat-file and native blocks) and RocksDB. It separately exercises rebuild,
+catch-up and restart. A historical Burrow daemon supplies PostgreSQL WSVs for
+the singleton reuse and multi-topic refusal/replay tests below. These are
+stopped-node tests, not qualification for a rolling, mixed-version upgrade.
 
 .. _legacy-burrow-topic-recovery:
 

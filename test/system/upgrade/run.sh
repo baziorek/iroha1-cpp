@@ -3,14 +3,18 @@
 set -euo pipefail
 umask 077
 
-backend=${1:?usage: run.sh rocksdb|postgres|postgres-native BUILD-DIR [startup|failed-commit|three-of-four]}
+backend=${1:?usage: run.sh rocksdb|postgres|postgres-native BUILD-DIR [reuse|startup|failed-commit|three-of-four|legacy-burrow]}
 case $backend in rocksdb|postgres|postgres-native) ;; *) exit 2 ;; esac
 build=$(realpath "${2:?missing build directory}")
 scenario=${3:-network}
-case "$backend/$scenario" in */network|*/three-of-four|postgres/startup|postgres/failed-commit) ;; *) exit 2 ;; esac
+case "$backend/$scenario" in */network|*/reuse|*/three-of-four|postgres/startup|postgres/failed-commit|postgres/legacy-burrow) ;; *) exit 2 ;; esac
 for bin in bin/{irohad,iroha-cli} test_bin/upgrade_probe; do test -x "$build/$bin"; done
 
 old=${OLD_IMAGE:-hyperledger/iroha:1.6.0}
+here=$(dirname "$(realpath "$0")")
+if [[ $scenario == legacy-burrow ]]; then
+  old=${OLD_BURROW_IMAGE:-hyperledger/iroha-burrow@sha256:9a2f531d29b043e2df6db33042b3323b4f51654b842442e39f88905cc29fdd81}
+fi
 runtime=${RUNTIME_IMAGE:-ubuntu:26.04}
 postgres=${POSTGRES_IMAGE:-postgres:16}
 id=iroha-upgrade-$(cat /proc/sys/kernel/random/uuid)
@@ -57,12 +61,16 @@ docker image inspect -f '{{.Id}}' "$old" "$runtime"
 sha256sum "$build/bin/irohad"
 
 mkdir "$work/keys"
-for n in 0 1 2 3; do
-  echo "peer$n:$((11001+n))" >> "$work/keys/peers"
-done
-dkr --rm --name "$id-genesis" --user "$user" -w /keys \
-    -v "$work/keys:/keys" -v "$build/bin/iroha-cli:/cli:ro" "$runtime" \
-    /cli --genesis_block --peers_address=peers --key_path=.
+if [[ $scenario == legacy-burrow ]]; then
+  cp "$here"/../../../example/{admin@test,node0}.{pub,priv} "$work/keys/"
+else
+  for n in 0 1 2 3; do
+    echo "peer$n:$((11001+n))" >> "$work/keys/peers"
+  done
+  dkr --rm --name "$id-genesis" --user "$user" -w /keys \
+      -v "$work/keys:/keys" -v "$build/bin/iroha-cli:/cli:ro" "$runtime" \
+      /cli --genesis_block --peers_address=peers --key_path=.
+fi
 client=$id-client
 dkr -d --name "$client" --user "$user" -w /keys -v "$work/keys:/keys:ro" \
     -v "$build/test_bin/upgrade_probe:/probe:ro" "$runtime" sleep infinity >/dev/null
@@ -99,6 +107,7 @@ start_node() {
   local -a args=() mounts=(-v "$build/bin/irohad:/irohad:ro")
   case $phase in
     old) image=$old; entry=irohad; mounts=(); args=(--genesis_block=/keys/genesis.block) ;;
+    old-store) image=$old; entry=irohad; mounts=() ;;
     replay) if [[ $backend != postgres-native ]]; then args=(--drop_state); fi ;;
     restart) ;;
     *) return 2 ;;
@@ -163,6 +172,19 @@ assert_snapshot() {
     return 1
   fi
 }
+assert_no_replay() {
+  docker logs "$id-p$1" > "$work/reuse-log" 2>&1
+  grep -Fq '[Init] => storage' "$work/reuse-log"
+  if grep -F 'Applying block: height' "$work/reuse-log"; then
+    echo "Expected existing WSV, not a replay" >&2
+    return 1
+  fi
+}
+
+if [[ $scenario == legacy-burrow ]]; then
+  source "$here/legacy-burrow/scenario.sh"
+  exit 0
+fi
 
 for n in 0 1 2 3; do start_node "$n" old; done
 for n in 0 1 2 3; do wait_ready "$n"; done
@@ -172,9 +194,20 @@ for n in 1 2 3; do assert_snapshot "$initial" "$n" 90 2 1.00 "$seed"; done
 echo "OLD $backend $initial"
 for n in 0 1 2 3; do stop_node "$n"; done
 
+if [[ $scenario == network || $scenario == reuse ]]; then
+  # Start the candidate directly on a stopped old store. Peer 3's separate
+  # old store stays untouched for the rebuild/catch-up phases below.
+  start_node 0 restart
+  assert_snapshot "$initial" 0 90 2 1.00 "$seed"
+  assert_no_replay 0
+  echo "REUSE $backend $initial"
+  stop_node 0
+  if [[ $scenario == reuse ]]; then exit 0; fi
+fi
+
 if [[ $backend == postgres-native ]]; then
   # With PG-native blocks, --drop_state would drop the working database
-  # *including* its blocks table. Leave the old database untouched and
+  # *including* its blocks table. Leave the source blocks in place and
   # seed fresh candidate schema/WSV at the original genesis, offline.
   for n in 0 1 2 3; do
     data="$work/p$n"
