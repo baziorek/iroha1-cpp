@@ -73,7 +73,6 @@ jobs:
         if: matrix.config == 'Release' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/1.'))
         env:
           OLD_IMAGE: hyperledger/iroha@sha256:5b73be58afa45caee2025410b8cdd880b80be184035cb3f29c6795159f78205c
-          OLD_BURROW_IMAGE: hyperledger/iroha-burrow@sha256:9a2f531d29b043e2df6db33042b3323b4f51654b842442e39f88905cc29fdd81
           RUNTIME_IMAGE: ubuntu@sha256:5e275723f82c67e387ba9e3c24baa0abdcb268917f276a0561c97bef9450d0b4
           POSTGRES_IMAGE: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         run: |
@@ -85,11 +84,31 @@ jobs:
           done
           test/system/upgrade/run.sh postgres build startup
           test/system/upgrade/run.sh postgres build failed-commit
-          docker pull "$OLD_BURROW_IMAGE"
+      - name: Set up the release builder's Go version for Burrow
+        if: matrix.config == 'Release'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.17.2'
+          cache: false
+      - name: Test native Burrow bytes, CAS and executor permissions on both stores
+        if: matrix.config == 'Release'
+        run: |
+          set -euo pipefail
           go install github.com/golang/protobuf/protoc-gen-go@v1.5.4
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          export PATH="$(go env GOPATH)/bin:$(pg_config --bindir):$PATH"
           cmake -S . -B build -DUSE_BURROW=ON
-          cmake --build build --parallel 3 --target irohad
+          cmake --build build --parallel 3 --target irohad burrow_receipt_parity_test burrow_account_detail_test get_engine_receipts_test
+          pg_ctl -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/postgres.log" -o "-h localhost -k $RUNNER_TEMP" -w start
+          trap 'pg_ctl -D "$RUNNER_TEMP/pg" -m fast -w stop' EXIT
+          ctest --test-dir build -R '^integration_(burrow_receipt_parity|burrow_account_detail|get_engine_receipts)_test$' --no-tests=error --output-on-failure
+      - name: Qualify in-place reuse of the archived Burrow WSV
+        if: matrix.config == 'Release' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/1.'))
+        env:
+          OLD_BURROW_IMAGE: hyperledger/iroha-burrow@sha256:9a2f531d29b043e2df6db33042b3323b4f51654b842442e39f88905cc29fdd81
+          RUNTIME_IMAGE: ubuntu@sha256:5e275723f82c67e387ba9e3c24baa0abdcb268917f276a0561c97bef9450d0b4
+          POSTGRES_IMAGE: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        run: |
+          docker pull "$OLD_BURROW_IMAGE"
           test/system/upgrade/run.sh postgres build legacy-burrow
 
   macos:
