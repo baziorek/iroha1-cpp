@@ -1581,14 +1581,14 @@ namespace iroha {
           R"(
             with
               target as (
-                select distinct creator_id as t
+                select distinct creator_id as t, height
                 from tx_positions
                 where hash=lower(:tx_hash) and asset_id is null
               ),
               {}
             select
               engine_calls.cmd_index,
-              target.t caller,
+              target.height,
               engine_calls.callee,
               engine_calls.created_address,
               engine_calls.engine_response,
@@ -1614,7 +1614,7 @@ namespace iroha {
 
       using QueryTuple =
           QueryType<shared_model::interface::types::CommandIndexType,
-                    shared_model::interface::types::AccountIdType,
+                    shared_model::interface::types::HeightType,
                     shared_model::interface::types::EvmDataHexString,
                     shared_model::interface::types::EvmAddressHexString,
                     shared_model::interface::types::EvmDataHexString,
@@ -1641,6 +1641,7 @@ namespace iroha {
             RecordsCollection records;
             RecordPtr record;
             EngineLogPtr log;
+            std::unique_ptr<shared_model::interface::Transaction> tx;
             std::optional<uint32_t> prev_log_ix;
             std::optional<shared_model::interface::types::CommandIndexType>
                 prev_cmd_ix;
@@ -1661,14 +1662,17 @@ namespace iroha {
             for (const auto &row : range) {
               iroha::ametsuchi::apply(
                   row,
-                  [&store_record,
+                  [this,
+                   &q,
+                   &tx,
+                   &store_record,
                    &store_log,
                    &record,
                    &log,
                    &records,
                    &prev_log_ix,
                    &prev_cmd_ix](auto &cmd_index,
-                                 auto &caller,
+                                 auto &height,
                                  auto &payload_callee,
                                  auto &payload_cantract_address,
                                  auto &engine_response,
@@ -1676,7 +1680,7 @@ namespace iroha {
                                  auto &log_address,
                                  auto &log_data,
                                  auto &log_topic) {
-                    if (!cmd_index || !caller)
+                    if (!cmd_index || !height)
                       return;
 
                     using namespace shared_model::interface::types;
@@ -1703,11 +1707,16 @@ namespace iroha {
 
                     if (new_cmd) {
                       store_record(records, std::move(record));
-
+                      if (!tx)
+                        tx = receiptTransaction(
+                            block_store_,
+                            *height,
+                            shared_model::crypto::Hash::fromHexString(
+                                q.txHash()));
                       record =
                           std::make_unique<shared_model::plain::EngineReceipt>(
                               *cmd_index,
-                              *caller,
+                              receiptCaller(*tx, *cmd_index),
                               payload_callee,
                               payload_cantract_address,
                               engine_response);

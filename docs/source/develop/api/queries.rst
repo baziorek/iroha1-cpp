@@ -97,6 +97,11 @@ When replaying blocks together, a contract can read receipts from an earlier
 block in the same batch, just as on a node that committed the blocks one at a
 time. RocksDB records the transaction creator in new committed status entries;
 older entries still resolve the creator from the corresponding committed block.
+Receipt visibility follows that transaction creator, but each receipt's
+``caller`` comes from its own ``CallEngine`` command. A grant to call on
+another account's behalf does not give that account access to the creator's
+receipts. Upgrade validators together before using delegated caller values in
+contract decisions.
 New RocksDB logs are keyed by their emission ID, not by the node's clock.
 Existing logs retain their stored IDs; no reindex is needed. A log already
 overwritten by an older writer cannot be recovered from the WSV alone.

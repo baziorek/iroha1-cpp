@@ -142,6 +142,7 @@ add_library(ametsuchi
     impl/rocksdb_settings_query.cpp
     impl/rocksdb_block_query.cpp
     impl/executor_common.cpp
+    impl/receipt_transaction.cpp
     impl/command_executor.cpp
     impl/postgres_command_executor.cpp
     impl/wsv_restorer_impl.cpp

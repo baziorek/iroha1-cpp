@@ -1006,6 +1006,9 @@ operator()(
   // (kGetAllEngineReceipts or kRoot) - the same rule the PostgreSQL
   // backend applies through its has_perms column.
   std::optional<shared_model::interface::types::AccountIdType> tx_creator;
+  std::unique_ptr<shared_model::interface::Transaction> tx;
+  uint64_t tx_height = 0;
+  size_t tx_index = 0;
   const auto tx_hash = shared_model::crypto::Hash::fromHexString(query.txHash());
   if (auto result =
           forTransactionStatus<kDbOperation::kGet, kDbEntry::kCanExist>(
@@ -1018,34 +1021,23 @@ operator()(
   } else if (result.assumeValue() && result.assumeValue()->starts_with("T#")) {
     auto const &[tx_status, height, index, ts, creator] =
         staticSplitId<5>(*result.assumeValue(), "#");
+    auto parse = [](std::string_view text, auto &n) {
+      if (text.empty())
+        return false;
+      const auto end = text.data() + text.size();
+      const auto [ptr, ec] = std::from_chars(text.data(), end, n);
+      return ec == std::errc{} && ptr == end;
+    };
+    if (!parse(height, tx_height) || !parse(index, tx_index))
+      return makeError<QueryExecutorResult>(
+          ErrorCodes::kGetReceipts,
+          "Invalid transaction position for {}",
+          query.txHash());
     if (!creator.empty()) {
       tx_creator = creator;
     } else {
-      // Older entries predate the creator field and refer to durable blocks.
-      uint64_t tx_height, tx_index;
-      auto parse = [](std::string_view text, uint64_t &n) {
-        if (text.empty())
-          return false;
-        const auto end = text.data() + text.size();
-        const auto [ptr, ec] = std::from_chars(text.data(), end, n);
-        return ec == std::errc{} && ptr == end;
-      };
-      if (!parse(height, tx_height) || !parse(index, tx_index))
-        return makeError<QueryExecutorResult>(
-            ErrorCodes::kGetReceipts,
-            "Invalid transaction position for {}",
-            query.txHash());
-      auto block = block_store_.fetch(tx_height);
-      if (!block || tx_index >= (*block)->transactions().size()
-          || (*block)->transactions()[tx_index].hash() != tx_hash) {
-        return makeError<QueryExecutorResult>(
-            ErrorCodes::kGetReceipts,
-            "Cannot resolve transaction {} at block {}, index {}",
-            query.txHash(),
-            tx_height,
-            tx_index);
-      }
-      tx_creator = (*block)->transactions()[tx_index].creatorAccountId();
+      tx = receiptTransaction(block_store_, tx_height, tx_hash, tx_index);
+      tx_creator = tx->creatorAccountId();
     }
   }
 
@@ -1087,11 +1079,17 @@ operator()(
       common,
       [&](auto cmd_index_key, auto cid) {
         uint64_t call_id;
-        uint32_t cmd_index = 0;
-        std::from_chars(cid.data(), cid.data() + cid.size(), call_id);
-        std::from_chars(cmd_index_key.data(),
-                        cmd_index_key.data() + cmd_index_key.size(),
-                        cmd_index);
+        shared_model::interface::types::CommandIndexType cmd_index;
+        const auto call_end = cid.data() + cid.size();
+        const auto cmd_end = cmd_index_key.data() + cmd_index_key.size();
+        const auto call = std::from_chars(cid.data(), call_end, call_id);
+        const auto cmd =
+            std::from_chars(cmd_index_key.data(), cmd_end, cmd_index);
+        if (call.ec != std::errc{} || call.ptr != call_end
+            || cmd.ec != std::errc{} || cmd.ptr != cmd_end) {
+          error = "Invalid CallEngine receipt index";
+          return false;
+        }
 
         std::optional<shared_model::interface::types::EvmDataHexString> callee;
         std::optional<shared_model::interface::types::EvmDataHexString>
@@ -1126,9 +1124,11 @@ operator()(
           cantract_address = *result.assumeValue();
         }
 
+        if (!tx)
+          tx = receiptTransaction(block_store_, tx_height, tx_hash, tx_index);
         auto record = std::make_unique<shared_model::plain::EngineReceipt>(
             cmd_index,
-            *tx_creator,
+            receiptCaller(*tx, cmd_index),
             callee,
             cantract_address,
             engine_response);

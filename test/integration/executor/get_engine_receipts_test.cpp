@@ -128,13 +128,12 @@ logPtrMatchers(std::vector<LogData> const &logs) {
 
 const Matcher<shared_model::interface::EngineReceipt const &> receiptIs(
     CommandIndexType cmd_index,
-    AccountIdType const &caller,
     CallEngineCmd const &cmd) {
   using namespace testing;
   using namespace shared_model::interface;
   return AllOf(
       Property(&EngineReceipt::getCommandIndex, cmd_index),
-      Property(&EngineReceipt::getCaller, caller),
+      Property(&EngineReceipt::getCaller, cmd.caller),
       Property(&EngineReceipt::getPayloadType,
                cmd.created_address
                    ? EngineReceipt::PayloadType::kPayloadTypeContractAddress
@@ -168,6 +167,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   void prepareVmCallerForCommand(
       std::string const &tx_hash,
       CommandIndexType cmd_idx,
+      const AccountIdType &caller,
       Matcher<EvmCodeHexStringView> input,
       Matcher<std::optional<EvmCalleeHexStringView>> callee,
       std::string engine_response) {
@@ -181,7 +181,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
         set_expectation(
             EXPECT_CALL(
                 *getBackendParam().vm_caller_,
-                call(tx_hash, cmd_idx, input, kUserId, callee, _, _, _)))
+                call(tx_hash, cmd_idx, input, caller, callee, _, _, _)))
             .WillOnce(::testing::Return(
                 iroha::expected::makeValue(std::move(engine_response))));
   }
@@ -197,7 +197,6 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   iroha::expected::Result<std::string, iroha::ametsuchi::TxExecutionError>
   createAndCommitTx(std::string tx_creator,
                     std::vector<CallEngineCmd> commands) {
-    last_tx_creator_ = tx_creator;
     auto tx_builder = TestTransactionBuilder{}.creatorAccountId(tx_creator);
     for (auto const &cmd : commands) {
       tx_builder = tx_builder.callEngine(
@@ -222,6 +221,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
       prepareVmCallerForCommand(
           tx_hash,
           cmd_idx,
+          cmd.caller,
           cmd.input,
           cmd.callee ? std::optional<EvmCalleeHexStringView>{cmd.callee}
                      : std::optional<EvmCalleeHexStringView>{},
@@ -245,7 +245,7 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
          cmd_idx < static_cast<CommandIndexType>(commands.size());
          ++cmd_idx) {
       receipts_matchers.emplace_back(
-          receiptIs(cmd_idx, last_tx_creator_, commands[cmd_idx]));
+          receiptIs(cmd_idx, commands[cmd_idx]));
     }
     EXPECT_THAT(response, receiptsAre(ElementsAreArray(receipts_matchers)));
   }
@@ -259,7 +259,6 @@ struct GetEngineReceiptsTest : public ExecutorTestBase {
   }
 
   std::optional<testing::Expectation> vm_call_expectation_;
-  std::string last_tx_creator_;
 };
 
 using GetEngineReceiptsBasicTest = BasicExecutorTest<GetEngineReceiptsTest>;

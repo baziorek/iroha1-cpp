@@ -45,7 +45,7 @@ namespace iroha {
 
       struct CommitResult {
         std::shared_ptr<const LedgerState> ledger_state;
-        std::unique_ptr<BlockStorage> block_storage;
+        std::shared_ptr<BlockStorage> block_storage;
       };
 
       /**

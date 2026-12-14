@@ -83,6 +83,12 @@ RocksDbCommandExecutor::RocksDbCommandExecutor(
 
 RocksDbCommandExecutor::~RocksDbCommandExecutor() = default;
 
+void RocksDbCommandExecutor::setReceiptStaging(
+    std::weak_ptr<const BlockStorage> staging) {
+  if (vm_caller_)
+    specific_query_executor_->setReceiptStaging(std::move(staging));
+}
+
 void RocksDbCommandExecutor::skipChanges() {
   RocksDbCommon common(db_context_);
   common.skip();

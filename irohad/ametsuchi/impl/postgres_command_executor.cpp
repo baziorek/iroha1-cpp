@@ -1586,6 +1586,12 @@ namespace iroha {
 
     PostgresCommandExecutor::~PostgresCommandExecutor() = default;
 
+    void PostgresCommandExecutor::setReceiptStaging(
+        std::weak_ptr<const BlockStorage> staging) {
+      if (vm_caller_)
+        specific_query_executor_->setReceiptStaging(std::move(staging));
+    }
+
     void PostgresCommandExecutor::skipChanges() {}
 
     CommandResult PostgresCommandExecutor::execute(

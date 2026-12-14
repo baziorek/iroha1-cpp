@@ -40,11 +40,12 @@ namespace iroha::ametsuchi {
         peer_query_(std::move(peer_query)),
         block_index_(std::move(block_index)),
         transaction_executor_(
-            std::make_unique<TransactionExecutor>(std::move(command_executor))),
+            std::make_unique<TransactionExecutor>(command_executor)),
         block_storage_(std::move(block_storage)),
         committed(false),
         log_(log_manager->getLogger()) {
     db_tx_.begin();
+    command_executor->setReceiptStaging(block_storage_);
   }
 
   bool MutableStorageImpl::applyBlockIf(

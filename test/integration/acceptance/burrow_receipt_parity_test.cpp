@@ -208,7 +208,7 @@ namespace {
     for (size_t i = 0; i < 2; ++i) {
       const auto &entry = receipts.at(i);
       EXPECT_EQ(entry.at("command_index"), i == 0 ? 2 : 10);
-      EXPECT_EQ(entry.at("caller"), kUserId);
+      EXPECT_EQ(entry.at("caller"), i == 0 ? kUserId : "other@" + kDomain);
       const auto &call = entry.at("ResultOrContractAddress").at("CallResult");
       EXPECT_EQ(call.at("callee"), callee);
       EXPECT_EQ(call.at("result_data"), i == 0 ? "21" : "11");
@@ -234,11 +234,19 @@ namespace {
   TEST_F(BurrowReceiptParity,
          NativeReturnsIdenticalOrderedBytesAndEnforcesScope) {
     const Reader readers[] = {
-        {kUser, kDomain, {Role::kCallEngine, Role::kGetMyEngineReceipts,
-                         Role::kAddAssetQty, Role::kTransfer}, true},
+        {kUser,
+         kDomain,
+         {Role::kCallEngine,
+          Role::kGetMyEngineReceipts,
+          Role::kAddAssetQty,
+          Role::kTransfer},
+         true},
         {"other",
          kDomain,
-         {Role::kCallEngine, Role::kGetMyEngineReceipts, Role::kReceive},
+         {Role::kCallEngine,
+          Role::kGetMyEngineReceipts,
+          Role::kReceive,
+          Role::kGrantCallEngineOnMyBehalf},
          false},
         {"local",
          kDomain,
@@ -265,6 +273,11 @@ namespace {
               .appendRole(r.name + "@" + r.domain, r.name);
     }
     const auto users = complete(setup, kAdminKeypair);
+    const auto grant =
+        complete(baseTx("other@" + kDomain)
+                     .grantPermission(kUserId,
+                                      shared_model::interface::permissions::
+                                          Grantable::kCallEngineOnMyBehalf));
     const auto deploy =
         complete(baseTx().callEngine(kUserId, std::nullopt, kProbe));
     const auto target_time = getUniqueTime();
@@ -277,6 +290,7 @@ namespace {
       IntegrationTestFramework itf(1, storage);
       itf.setInitialState(kAdminKeypair)
           .sendTxAwait(users, CHECK_TXS_QUANTITY(1))
+          .sendTxAwait(grant, CHECK_TXS_QUANTITY(1))
           .sendTxAwait(deploy, CHECK_TXS_QUANTITY(1));
       iroha::protocol::EngineReceipt deployment;
       ASSERT_NO_FATAL_FAILURE(readReceipt(itf, deploy, deployment));
@@ -293,8 +307,9 @@ namespace {
                         .transferAsset(kUserId, "other@" + kDomain, kAssetId, "", "1");
       for (int i = 2; i <= 10; ++i) {
         target = (i == 2 || i == 10)
-            ? target.callEngine(
-                  kUserId, callee, EvmCodeHexStringView{i == 2 ? "20" : "10"})
+            ? target.callEngine(i == 2 ? kUserId : "other@" + kDomain,
+                                callee,
+                                EvmCodeHexStringView{i == 2 ? "20" : "10"})
             : target.setAccountDetail(kUserId, "marker", std::to_string(i));
       }
       const auto logged =

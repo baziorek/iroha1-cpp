@@ -79,7 +79,7 @@ namespace iroha::ametsuchi {
     std::unique_ptr<PeerQuery> peer_query_;
     std::unique_ptr<BlockIndex> block_index_;
     std::shared_ptr<TransactionExecutor> transaction_executor_;
-    std::unique_ptr<BlockStorage> block_storage_;
+    std::shared_ptr<BlockStorage> block_storage_;
 
     bool committed;
 
