@@ -24,12 +24,22 @@ shopt -s nullglob
 debs=("$dir"/*.deb)
 [[ ${#debs[@]} = 3 ]] || die "expected three component packages in $dir"
 build_version=
-for component in irohad iroha_shepherd iroha_lib_sdk; do
+components=(irohad iroha_shepherd iroha_lib_sdk)
+prefixes=(iroha iroha-burrow iroha-ursa)
+for component in "${components[@]}"; do
   files=("$dir"/*-"$component".deb)
   [[ ${#files[@]} = 1 ]] || die "expected one $component package"
   file=${files[0]}
   [[ $(dpkg-deb -f "$file" Package) = "$prefix-$component" ]] ||
     die "wrong package identity: $file"
+  others=()
+  for variant in "${prefixes[@]}"; do
+    [[ $prefix = "$variant" ]] || others+=("$variant-$component")
+  done
+  for field in Conflicts Replaces; do
+    [[ $(dpkg-deb -f "$file" "$field") = "${others[0]}, ${others[1]}" ]] ||
+      die "wrong $field for $prefix-$component"
+  done
   version=$(dpkg-deb -f "$file" Version)
   [[ ${file##*/} = "$prefix-$version-Linux-$component.deb" ]] ||
     die "wrong variant or version in filename: $file"
@@ -46,21 +56,49 @@ cmake -S "$consumer" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "$work/build"
 "$work/build/consumer"
 
-package=$prefix-irohad
-if dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
-  die "$package is already installed; start a fresh container"
-fi
+installed() {
+  dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null | grep -qx installed
+}
+for variant in "${prefixes[@]}"; do
+  for component in "${components[@]}"; do
+    if installed "$variant-$component"; then
+      die "$variant-$component is already installed; start a fresh container"
+    fi
+  done
+done
 mkdir -- "$work/sources.list.d"
 touch "$work/sources.list"
-for version in '1.6.1~rc2' '1.6.1'; do
-  files=("$upgrade"/*/"$prefix-$version-Linux-irohad.deb")
-  [[ ${#files[@]} = 1 ]] || die "expected one daemon package for $version"
-  [[ $(dpkg-deb -f "${files[0]}" Package) = "$package" ]] || die "wrong daemon package"
-  # With -y, apt rejects a downgrade. Never force it or remove the RC.
+install_set() {
+  local dir=$1 variant=$2 version=$3 component file
+  shift 3
+  local files=()
+  for component in "${components[@]}"; do
+    file="$dir/$variant-$version-Linux-$component.deb"
+    [[ $(dpkg-deb -f "$file" Package) = "$variant-$component" ]] || die "wrong identity: $file"
+    if [[ $dir = "$upgrade/legacy" ]]; then
+      [[ -z $(dpkg-deb -f "$file" Conflicts) && -z $(dpkg-deb -f "$file" Replaces) ]] ||
+        die "legacy fixture unexpectedly declares alternatives"
+    fi
+    files+=("$file")
+  done
   apt-get -y --no-install-recommends -o "Dir::Etc::sourcelist=$work/sources.list" \
-    -o "Dir::Etc::sourceparts=$work/sources.list.d" install "${files[0]}"
-  [[ $(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package") = "installed $version" ]] ||
-    die "installation did not yield $package $version"
+    -o "Dir::Etc::sourceparts=$work/sources.list.d" "$@" install "${files[@]}"
+  for component in "${components[@]}"; do
+    [[ $(dpkg-query -W -f='${db:Status-Status} ${Version}' "$variant-$component") = "installed $version" ]] ||
+      die "installation did not yield $variant-$component $version"
+  done
+  [[ $(dpkg-query -S /usr/bin/irohad) = "$variant-irohad: /usr/bin/irohad" ]]
+  [[ $(dpkg-query -S /usr/bin/shepherd) = "$variant-iroha_shepherd: /usr/bin/shepherd" ]]
+  [[ $(dpkg-query -S /usr/lib/libiroha_all.a) = "$variant-iroha_lib_sdk: /usr/lib/libiroha_all.a" ]]
   /usr/bin/irohad --version
-done
-echo "APT upgrade: $package 1.6.1~rc2 -> 1.6.1"
+}
+install_set "$upgrade/legacy" iroha 1.6.0 --no-remove
+install_set "$upgrade/1.6.1.rc2" "$prefix" '1.6.1~rc2'
+if [[ $prefix != iroha ]]; then
+  for component in "${components[@]}"; do
+    if installed "iroha-$component"; then die "old identity remains: iroha-$component"; fi
+  done
+fi
+# With -y and --no-remove, apt rejects a downgrade or removing the RC.
+install_set "$upgrade/1.6.1" "$prefix" 1.6.1 --no-remove
+echo "APT component upgrade: legacy iroha -> $prefix 1.6.1~rc2 -> 1.6.1"

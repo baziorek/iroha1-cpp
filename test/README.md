@@ -11,11 +11,15 @@ test/packaging/check-debs.sh build build/upgrade-test \
     vcpkg-build/installed/x64-linux "${features:-normal}"
 ```
 
-The first command reruns the real DEB generator twice against the build's
-daemon binaries with test versions, outside the publishable `build/*.deb`
-set. The second checks package names, compiles and runs an external SDK
-consumer from the staged Release `.deb`, and upgrades the installed RC
-daemon to the final through APT without a downgrade or uninstall. The
+The first command reruns the real DEB generator outside the publishable
+`build/*.deb` set. Its legacy fixtures have the original `iroha-*` identities,
+no `Conflicts`/`Replaces`, and the actual daemon, shepherd and SDK file lists.
+They model the historical metadata; they are not historical release assets.
+The second checks each Release component's identity and alternatives, compiles
+and runs a signed-transfer consumer from the staged SDK `.deb`, and exercises
+APT: install the legacy set, replace it with the requested variant's RC, and
+upgrade all three components to final without a downgrade or removal. It
+checks the new owners of the installed binaries and SDK archive. The
 producer and consumer can run in separate containers: only the `.deb`
 files, matching third-party vcpkg prefix and `test/packaging` are needed
 on the consumer side. Test each variant in its own clean container.
@@ -29,6 +33,8 @@ version sorts *after* the published final `1.6.1`: APT treats that specific
 pair as a downgrade, not an upgrade.
 See the [one-time APT replacement procedure](../docs/source/maintenance/debian-rc2.rst)
 for installations of those historical packages.
+See also the [variant identity transition](../docs/source/maintenance/debian-variants.rst)
+before upgrading an existing Burrow or Ursa node.
 
 <!-- TODO l4l 06/03/18: IR-1078 -->
 
