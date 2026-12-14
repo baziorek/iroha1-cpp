@@ -432,10 +432,19 @@ if [[ $scenario == network ]]; then
   start_standby replay
   assert_snapshot "$initial" 3 90 2 1.00 "$seed"
 fi
-timeout 120 docker exec "$client" /probe send real0 50051 "$gap" > "$work/hashes"
-[[ $(wc -l < "$work/hashes") == "$gap" ]]
-last=$(tail -1 "$work/hashes")
-reference=$(wait_snapshot 0 900 "$end" "$balance" "$last")
+# Torii submission acknowledges admission, not commitment. This fixture
+# tests catch-up, not ingress throughput: drain each window on the source
+# before submitting more, without retrying or replacing any transaction.
+for ((sent=0; sent<gap; sent+=count)); do
+  count=$((gap - sent))
+  if (( count > 32 )); then count=32; fi
+  probe send 0 "$count" >"$work/window"
+  [[ $(wc -l < "$work/window") == "$count" ]]
+  cat "$work/window" >> "$work/hashes"
+  last=$(tail -1 "$work/window")
+  reference=$(wait_snapshot 0 90 "$((2 + sent + count))" "$((1 + sent + count)).00" "$last")
+done
+[[ $(sort -u "$work/hashes" | wc -l) == "$gap" ]]
 for n in 1 2; do assert_snapshot "$reference" "$n" 90 "$end" "$balance" "$last"; done
 if [[ $scenario == network ]]; then
   assert_snapshot "$reference" 3 90 "$end" "$balance" "$last"
