@@ -102,15 +102,14 @@ Existing logs retain their stored IDs; no reindex is needed. A log already
 overwritten by an older writer cannot be recovered from the WSV alone.
 
 On PostgreSQL each new topic has a stored position within its log. On first
-startup with an older PostgreSQL WSV, the node records the topic order that the
-previous implementation could observe (physical row order within each log).
-The migration is transactional; stop old writers first and retain a backup.
-Subsequent table rewrites do not change the recorded order or discard repeated
-topics. If an old database was already physically reordered, its original
-emission order cannot be recovered from those rows alone: verify against a
-replay of the canonical blocks on a copy before deploying receipt-dependent
-contracts. The read-only WSV checker refuses to certify legacy multi-topic
-logs without positions; it does not migrate the database being checked.
+startup with an older PostgreSQL WSV, a single topic in a log receives position
+zero. If any log has multiple topics without positions, startup refuses the
+entire migration: physical row order is not evidence of emission order. The
+read-only WSV checker likewise refuses to certify such logs. Stop old writers,
+retain a backup and follow :ref:`legacy-burrow-topic-recovery` rather than
+assigning positions manually. If an earlier candidate already assigned
+positions from physical row order, the schema cannot distinguish them from
+real ordinals; rebuild that WSV from canonical blocks as well.
 
 Request Schema
 --------------

@@ -55,6 +55,31 @@ The Linux acceptance harness in ``test/system/upgrade/`` exercises stopped
 subsequent restart. Its README distinguishes PostgreSQL flat-file and native
 block stores from RocksDB. It does not qualify a rolling, mixed-version upgrade.
 
+.. _legacy-burrow-topic-recovery:
+
+Recovering legacy PostgreSQL Burrow topics
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If startup reports ``Ambiguous legacy Burrow topic order``, it has not
+assigned positions or enabled the node. Stop all writers and retain verified
+backups of the blocks, WSV, original genesis and configuration. Do not edit
+the rows or infer positions from a dump or heap order.
+
+Replay the canonical ledger in isolation with a Burrow-enabled candidate:
+
+* With flat-file blocks, use a **copy** of the block directory and a separate
+  working database. Rebuild its WSV with ``--drop_state``.
+* With native PostgreSQL blocks, create a **new** working database by running
+  the candidate with the original genesis and ``--exit_after_init``. In a
+  single transaction on the new database only, truncate ``public.blocks``
+  and restore a data-only dump of that table from the stopped source. Start
+  the candidate on the new database without genesis or drop flags to replay
+  the suffix. Never drop the source database, which also holds the blocks.
+
+Check the rebuilt height, top hash, affected receipts and state against
+the canonical ledger before replacing a stopped node's store. If replay or
+verification fails, keep the network stopped and the original backup intact.
+
 State Database Schema version
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

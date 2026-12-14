@@ -415,13 +415,17 @@ PgConnectionInit::ensureBurrowTopicOrder(PoolWrapper &pool) try {
     sql << "SET LOCAL lock_timeout = '10s'";
     sql << "LOCK TABLE burrow_tx_logs_topics IN ACCESS EXCLUSIVE MODE";
     if (!has_positions()) {
-      // Freeze the ordering observable before upgrade, not the physical
-      // order after a future VACUUM FULL, CLUSTER, or dump and restore.
+      int ambiguous = 0;
+      sql << "SELECT EXISTS (SELECT 1 FROM burrow_tx_logs_topics "
+             "GROUP BY log_idx HAVING count(*) > 1)::integer",
+          soci::into(ambiguous);
+      if (ambiguous) {
+        return "Ambiguous legacy Burrow topic order: a log has multiple "
+               "topics without positions. Replay canonical blocks on a copy "
+               "with Burrow enabled; do not drop the original database.";
+      }
       sql << "ALTER TABLE burrow_tx_logs_topics ADD COLUMN topic_index integer";
-      sql << "WITH positions AS (SELECT ctid, row_number() OVER "
-             "(PARTITION BY log_idx ORDER BY ctid) - 1 AS pos "
-             "FROM burrow_tx_logs_topics) UPDATE burrow_tx_logs_topics t "
-             "SET topic_index=p.pos FROM positions p WHERE t.ctid=p.ctid";
+      sql << "UPDATE burrow_tx_logs_topics SET topic_index=0";
       sql << "ALTER TABLE burrow_tx_logs_topics ALTER COLUMN topic_index SET NOT NULL, "
              "ADD CHECK (topic_index >= 0), ADD UNIQUE (log_idx, topic_index)";
     }
