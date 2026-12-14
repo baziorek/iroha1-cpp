@@ -212,7 +212,7 @@ void aliceCreatesExchangeBatch()
                                  "", kExchangeDoge);
 
     // atomic batch meta must be set before signing (it is part of the payload)
-    auto transactions = TxBatch{}.batch(
+    auto transactions = TxBatch{}.batchCopy(
         {alice_tx_builder.getTransaction(), bob_tx_builder.getTransaction()});
 
     // alice signs with all her keys (quorum = 2); bob's tx is left unsigned

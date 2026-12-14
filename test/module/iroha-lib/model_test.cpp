@@ -208,12 +208,32 @@ class TxBatchModelTest : public ::testing::Test {
   iroha::keypair_t keypair_;
 };
 
-TEST_F(TxBatchModelTest, AtomicBatchSetsMetaOnEveryTx) {
+TEST_F(TxBatchModelTest, LegacyCallerCanSignAndSubmitTheInputVector) {
   std::vector<Transaction> txs{
       makeUnsignedTx(kAccountId, 1), makeUnsignedTx(kAccountId, 2)};
+  TxBatch{}.batch(txs);
+  for (auto &tx : txs) {
+    ASSERT_TRUE(tx.payload().has_batch());
+    ASSERT_EQ(tx.payload().batch().type(),
+              Transaction_Payload_BatchMeta_BatchType_ATOMIC);
+    ASSERT_EQ(tx.payload().batch().reduced_hashes_size(), 2);
+    addSignature(tx, keypair_);
+    const auto &sig = tx.signatures(0);
+    using namespace shared_model::interface::types;
+    ASSERT_TRUE(
+        iroha::expected::hasValue(shared_model::crypto::CryptoVerifier::verify(
+            SignedHexStringView{sig.signature()},
+            shared_model::crypto::Blob{tx.payload().SerializeAsString()},
+            PublicKeyHexStringView{sig.public_key()})));
+  }
+}
+
+TEST_F(TxBatchModelTest, BatchCopySetsAtomicMetaOnlyOnCopies) {
+  const std::vector<Transaction> txs{makeUnsignedTx(kAccountId, 1),
+                                     makeUnsignedTx(kAccountId, 2)};
 
   TxBatch batch;
-  const auto tx_list = batch.batch(txs, /*atomic=*/true);
+  const auto tx_list = batch.batchCopy(txs, /*atomic=*/true);
 
   ASSERT_EQ(tx_list.transactions_size(), 2);
   for (const auto &tx : txs)
@@ -252,20 +272,28 @@ TEST_F(TxBatchModelTest, OrderedBatchSetsOrderedMetaType) {
   const auto tx_list = batch.batch(txs, /*atomic=*/false);
 
   ASSERT_EQ(tx_list.transactions_size(), 1);
+  ASSERT_TRUE(txs[0].payload().has_batch());
+  EXPECT_EQ(txs[0].payload().batch().SerializeAsString(),
+            tx_list.transactions(0).payload().batch().SerializeAsString());
   ASSERT_TRUE(tx_list.transactions(0).payload().has_batch());
   EXPECT_EQ(tx_list.transactions(0).payload().batch().type(),
             Transaction_Payload_BatchMeta_BatchType_ORDERED);
 }
 
 TEST_F(TxBatchModelTest, RejectsAlreadySignedTransaction) {
-  auto tx = makeUnsignedTx(kAccountId, 1);
-  addSignature(tx, keypair_);
-  EXPECT_THROW(TxBatch{}.batch({tx}), std::invalid_argument);
+  std::vector<Transaction> txs{makeUnsignedTx(kAccountId, 1),
+                               makeUnsignedTx(kAccountId, 2)};
+  addSignature(txs[1], keypair_);
+  const auto signed_bytes = txs[1].SerializeAsString();
+  EXPECT_THROW(TxBatch{}.batch(txs), std::invalid_argument);
+  EXPECT_THROW((void)TxBatch{}.batchCopy(txs), std::invalid_argument);
+  EXPECT_FALSE(txs[0].payload().has_batch());
+  EXPECT_EQ(txs[1].SerializeAsString(), signed_bytes);
 }
 
 TEST_F(TxBatchModelTest, SignaturesCoverTheReturnedBatchMetadata) {
-  auto list = TxBatch{}.batch({makeUnsignedTx(kAccountId, 1),
-                               makeUnsignedTx(kAccountId, 2)});
+  auto list = TxBatch{}.batchCopy(
+      {makeUnsignedTx(kAccountId, 1), makeUnsignedTx(kAccountId, 2)});
   for (auto &tx : *list.mutable_transactions()) {
     addSignature(tx, keypair_);
     const auto &sig = tx.signatures(0);

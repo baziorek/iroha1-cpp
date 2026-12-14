@@ -131,7 +131,7 @@ stream->Cancel();  // stop the stream
 
 `Query::getPendingTransactions(account_id)` fetches transactions waiting for more signatures (requires `mst_support` in the node config). To countersign, fetch the pending transaction, clear its signatures (`tx.mutable_signatures()->Clear()`), sign it with another signatory's key via `Utils::addSignature`, and send it again — see `BatchExample.cpp` and `MstExample.cpp`.
 
-`TxBatch::batch(transactions, atomic)` attaches shared `BatchMeta` (type + SHA3-256 reduced hashes of every transaction's reduced payload) to each transaction; call it **before** signing, because the meta is part of the signed payload.
+`TxBatch::batch(transactions, atomic)` attaches `BatchMeta` (type and ordered SHA3-256 reduced hashes) **in place** to every transaction in a mutable vector and returns a `TxList` with the same metadata. Existing callers may ignore the return value, then sign and submit the input transactions. To leave the input unchanged, use `batchCopy()` and sign its result. Both APIs reject already-signed input before modifying any input transaction: the metadata is part of the signed payload.
 
 ### Key files
 
@@ -188,13 +188,13 @@ iroha_lib::Tx(
 
 ### Create batch
 
-You can send transactions in batches. To create a batch, you need a list of defined transactions. The batch will only work if all the transactions in it pass validation. If at least one transaction doesn't pass validation, the whole batch is rejected.
+By default the batch is atomic: if one transaction fails validation, the whole batch is rejected. Pass `atomic = false` for an ordered batch.
 
-Pass unsigned transactions to `batch()`. It returns copies with batch metadata;
-sign those copies, not the original transactions:
+For a const vector or a temporary list, pass unsigned transactions to `batchCopy()`
+and sign the returned copies:
 
 ``` c++
-auto batch = iroha_lib::TxBatch{}.batch({tx_a, tx_b});
+auto batch = iroha_lib::TxBatch{}.batchCopy({tx_a, tx_b});
 addSignature(*batch.mutable_transactions(0), keypair_a);
 addSignature(*batch.mutable_transactions(1), keypair_b);
 iroha_lib::GrpcClient(peer_ip, torii_port).send(batch);
