@@ -13,6 +13,13 @@ for group in "$normal" "$burrow"; do
 done
 bash "$stage" in good candidate "$normal" "$burrow"
 cmp "in/$burrow/$burrow.deb" "good/$burrow.deb"
+windows=iroha-windows-rel
+mkdir "in/$windows"
+(cd "in/$windows"; echo package > 'Windows SDK.zip'
+ sha256sum --binary -- 'Windows SDK.zip' > SHA256SUMS
+ printf 'sha=candidate\nresult=true\n' > test-receipt.txt)
+bash "$stage" in binary-marker candidate "$windows"
+cmp "in/$windows/Windows SDK.zip" 'binary-marker/Windows SDK.zip'
 reject() {
   if bash "$stage" in "$1" candidate "$normal" "$burrow"; then
     echo "Expected rejection: $1" >&2

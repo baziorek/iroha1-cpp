@@ -22,7 +22,9 @@ for group in "$@"; do
   for file in "${files[@]}"; do
     name=${file##*/}
     expected=$(cd "$dir" && sha256sum -- "$name")
-    grep -Fxq -- "$expected" "$dir/SHA256SUMS" || { echo "Untested asset: $file" >&2; exit 1; }
+    # GNU SHA256SUMS uses either a space (text) or '*' (binary) after the digest.
+    grep -Fxq -e "$expected" -e "${expected/  / *}" -- "$dir/SHA256SUMS" ||
+      { echo "Untested asset: $file" >&2; exit 1; }
     test ! -e "$out/$name" || { echo "Duplicate release asset: $name" >&2; exit 1; }
     cp -- "$file" "$out/$name"
   done
