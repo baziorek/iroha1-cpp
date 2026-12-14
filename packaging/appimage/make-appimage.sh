@@ -11,7 +11,9 @@ set -euo pipefail
 
 readonly binary=$1 appname=$2 output=$3
 
-readonly appdir_root=$(mktemp -d)
+appdir_root=$(mktemp -d)
+readonly appdir_root
+trap 'rm -rf -- "$appdir_root"' EXIT
 readonly appdir=$appdir_root/$appname.AppDir
 ## repo root is two levels up from this script; do not use git here —
 ## inside CI containers the checkout may be owned by a different uid and
@@ -68,8 +70,16 @@ if test -z "${APPIMAGETOOL:-}" ;then
    chmod +x "$APPIMAGETOOL"
 fi
 
+## This ELF runtime is shipped inside the output, independently of appimagetool.
+readonly runtime_version=20251108
+readonly runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+readonly runtime_file=$appdir_root/runtime-x86_64
+curl -fL -o "$runtime_file" \
+   "https://github.com/AppImage/type2-runtime/releases/download/${runtime_version}/runtime-x86_64"
+printf '%s  %s\n' "$runtime_sha256" "$runtime_file" | sha256sum -c -
+
 mkdir -p "$(dirname "$output")"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" "$appdir" "$output"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" \
+   --runtime-file "$runtime_file" "$appdir" "$output"
 
 echo "Created $output"
-rm -rf "$appdir_root"

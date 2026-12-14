@@ -36,6 +36,16 @@ for installations of those historical packages.
 See also the [variant identity transition](../docs/source/maintenance/debian-variants.rst)
 before upgrading an existing Burrow or Ursa node.
 
+### AppImage packaging
+
+The [packager](../packaging/appimage/make-appimage.sh) pins two distinct
+inputs: `appimagetool` builds the image, while the x86-64 ELF from
+[type2-runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
+runs on the user's machine. When updating the runtime, select a dated release,
+verify the asset's SHA-256 against its release metadata, and update the
+version and digest together. Do not rely on the tool's `continuous` download.
+The `APPIMAGETOOL` override changes the builder only, not the runtime pin.
+
 <!-- TODO l4l 06/03/18: IR-1078 -->
 
 ## Peak memory of committed block reads (Linux)
