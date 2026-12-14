@@ -42,7 +42,7 @@ echo "Qualified DEB identities: $prefix ({irohad,iroha_shepherd,iroha_lib_sdk}) 
 # The separate CMake project uses the matching third-party ABI from vcpkg.
 dpkg-deb -x "$dir/$prefix-$build_version-Linux-iroha_lib_sdk.deb" "$work/sdk"
 cmake -S "$consumer" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$deps" -DSDK_PREFIX="$work/sdk/usr"
+  -DCMAKE_PREFIX_PATH="$deps" -DSDK_PREFIX="$work/sdk/usr" -DSDK_VARIANT="$4"
 cmake --build "$work/build"
 "$work/build/consumer"
 

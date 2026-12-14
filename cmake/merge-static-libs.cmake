@@ -83,11 +83,28 @@ else()
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "ar x failed on ${archive} (rc=${rc})")
         endif()
-        file(GLOB members "${srcdir}/*")
+        execute_process(COMMAND "${MERGE_TOOL}" t "${archive}"
+            OUTPUT_VARIABLE listing OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+        string(REPLACE "\n" ";" members "${listing}")
+        set(unique_members "${members}")
+        list(REMOVE_DUPLICATES unique_members)
+        foreach(member IN LISTS unique_members)
+            set("count_${member}" 0)
+        endforeach()
         foreach(member IN LISTS members)
-            get_filename_component(mbase "${member}" NAME)
-            file(RENAME "${member}"
-                 "${tmp}/objects/${aname}__${mbase}")
+            math(EXPR "count_${member}" "${count_${member}} + 1")
+        endforeach()
+        foreach(member IN LISTS unique_members)
+            # A c-archive can contain the same basename more than once.
+            # Plain `ar x` leaves only one copy; recover each occurrence.
+            foreach(n RANGE 1 ${count_${member}})
+                if(count_${member} GREATER 1)
+                    execute_process(COMMAND "${MERGE_TOOL}" xN "${n}" "${archive}" "${member}"
+                        WORKING_DIRECTORY "${srcdir}" COMMAND_ERROR_IS_FATAL ANY)
+                endif()
+                file(RENAME "${srcdir}/${member}" "${tmp}/objects/${i}_${aname}__${n}__${member}")
+            endforeach()
         endforeach()
         file(REMOVE_RECURSE "${srcdir}")
     endforeach()

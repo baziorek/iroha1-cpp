@@ -11,3 +11,7 @@ foreach(dir iroha-lib shared_model libs irohad gen/schema)
 endforeach()
 target_link_libraries(consumer PRIVATE "${SDK_PREFIX}/lib/libiroha_all.a"
   protobuf::libprotobuf iroha::ed25519)
+if(SDK_VARIANT STREQUAL "burrow")
+  # Require the real Go entry point and resolve its callbacks from the SDK.
+  target_link_options(consumer PRIVATE "LINKER:--require-defined,VmCall")
+endif()

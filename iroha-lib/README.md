@@ -20,8 +20,10 @@ of the full Iroha build.
 Debian component provides the public headers, generated schema and a merged
 `/usr/lib/libiroha_all.a`. Use third-party dependencies matching the build's
 vcpkg versions and ABI; the archive includes Iroha objects, not those external
-libraries. For a minimal out-of-tree CMake consumer that creates and serializes
-a transaction, see [`test/packaging/sdk-consumer`](../test/packaging/sdk-consumer).
+libraries. The Burrow variant also embeds the generated Go `VmCall` c-archive;
+consumers do not need a separate Go build. For a minimal out-of-tree CMake
+consumer that creates and serializes a transaction, see
+[`test/packaging/sdk-consumer`](../test/packaging/sdk-consumer).
 Pass `-DSDK_PREFIX=/usr` when configuring this example against an installed package.
 You can also build from source:
 
