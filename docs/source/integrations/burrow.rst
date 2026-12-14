@@ -70,8 +70,15 @@ RocksDB stores the bytes directly. PostgreSQL cannot store U+0000 in a
 ``jsonb`` string. Only for a NUL-bearing detail it stores a typed leaf
 ``{"$iroha_nul_hex": "<hex bytes>"}`` instead; comparisons use the same
 representation. ``GetAccount`` and ``GetAccountDetail`` expose a JSON
-**string** on both backends, not this internal object. Existing NUL-free
-details and their legacy JSON escaping do not require a migration.
+**string** on both backends, not this internal object. When the returned
+details contain a NUL-bearing value, both backends emit compact UTF-8 JSON
+with writers and keys in lexicographic order. A NUL is escaped as ``\u0000``;
+a literal backslash followed by ``u0000`` remains distinct. Legacy JSON
+escapes in other values are interpreted before serialization. Thus the
+Burrow natives return identical bytes for those details, including the
+``json_data`` string inside ``getAccount``. Results containing only NUL-free
+values retain their previous formatting. Malformed legacy JSON, which only
+RocksDB could store, is returned unchanged. No data migration is needed.
 
 Upgrade all validators before submitting calls that rely on these semantics.
 Older nodes may accept an invalid identifier by trimming it or may fail to

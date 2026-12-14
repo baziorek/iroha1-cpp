@@ -28,7 +28,8 @@ namespace iroha::ametsuchi {
     if (data.find(kNulValueTag) == std::string::npos) {
       return data;
     }
-    auto details = nlohmann::ordered_json::parse(data);
+    // Use lexicographic writer/key order, not the database's object order.
+    auto details = nlohmann::json::parse(data);
     bool changed = false;
     for (auto &writer : details) {
       for (auto &value : writer) {
@@ -50,13 +51,23 @@ namespace iroha::ametsuchi {
     return data;
   }
 
-  void appendRocksDetailValue(std::string &json, std::string_view value) {
+  bool appendRocksDetailValue(std::string &json, std::string_view value) {
     if (value.find('\0') != std::string_view::npos) {
       json += nlohmann::json(value).dump();
-    } else {
-      json += '"';
-      json += value;
-      json += '"';
+      return true;
+    }
+    json += '"';
+    json += value;
+    json += '"';
+    return false;
+  }
+
+  void canonicalizeRocksDetails(std::string &data) {
+    // Parsing also interprets legacy JSON escapes as jsonb did on write.
+    // Keep the historical response for malformed Rocks-only legacy data.
+    const auto details = nlohmann::json::parse(data, nullptr, false);
+    if (!details.is_discarded()) {
+      data = details.dump();
     }
   }
 }  // namespace iroha::ametsuchi

@@ -11,7 +11,9 @@
 namespace iroha::ametsuchi {
   std::string postgresDetailValue(const std::string &value);
   std::string publicPostgresDetails(std::string data);
-  void appendRocksDetailValue(std::string &json, std::string_view value);
+  /// Returns true if the appended value contains a NUL.
+  bool appendRocksDetailValue(std::string &json, std::string_view value);
+  void canonicalizeRocksDetails(std::string &data);
 }  // namespace iroha::ametsuchi
 
 #endif

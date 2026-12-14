@@ -61,6 +61,72 @@ namespace {
     }
   };
 
+  TEST_F(BurrowReceiptParity, NativeReturnsIdenticalNulBearingAccountDetails) {
+    using namespace std::string_literals;
+    // jsonb orders shorter keys first; lexicographic order puts "alpha"
+    // before "z" and the longer admin ID before the shorter user ID.
+    const auto setup = complete(
+        createUserWithPerms(
+            kUser,
+            PublicKeyHexStringView{kUserKeypair.publicKey()},
+            kRole,
+            {Role::kCallEngine, Role::kGetMyAccount, Role::kGetMyAccDetail})
+            .setAccountDetail(kUserId, "z", R"(\u0041\/\"\\u0000)")
+            .setAccountDetail(kUserId, "alpha", "N\0é\"\\u0000"s),
+        kAdminKeypair);
+    const auto deploy =
+        complete(baseTx()
+                     .setAccountDetail(kUserId, "own", "$iroha_nul_hex")
+                     .callEngine(kUserId, std::nullopt, kProbe));
+    const std::string expected_details =
+        R"({"admin@domain":{"alpha":"N\u0000é\"\\u0000","z":"A/\"\\u0000"},)"
+        R"("user@domain":{"own":"$iroha_nul_hex"}})";
+    const auto get_account = std::format("4518f6b3{:064x}{:064x}{:0<64}",
+                                         32,
+                                         kUserId.size(),
+                                         iroha::bytestringToHexstring(kUserId));
+    const auto get_detail = "5bdb3a41"s;
+    std::optional<std::string> reference_account;
+    for (const auto backend :
+         {iroha::StorageType::kPostgres, iroha::StorageType::kRocksDb}) {
+      SCOPED_TRACE(backend == iroha::StorageType::kPostgres ? "PostgreSQL"
+                                                            : "RocksDB");
+      IntegrationTestFramework itf(1, backend);
+      itf.setInitialState(kAdminKeypair)
+          .sendTxAwait(setup, CHECK_TXS_QUANTITY(1))
+          .sendTxAwait(deploy, CHECK_TXS_QUANTITY(1));
+      iroha::protocol::EngineReceipt deployment;
+      ASSERT_NO_FATAL_FAILURE(readReceipt(itf, deploy, deployment));
+      ASSERT_FALSE(deployment.contract_address().empty());
+      const EvmCalleeHexStringView callee{deployment.contract_address()};
+
+      // ReceiptProbe returns the native string bytes, not a parsed JSON value.
+      for (const auto &input : {get_detail, get_account}) {
+        SCOPED_TRACE(input == get_account ? "getAccount" : "getAccountDetail");
+        const auto tx = complete(
+            baseTx().callEngine(kUserId, callee, EvmCodeHexStringView{input}));
+        itf.sendTxAwait(tx, CHECK_TXS_QUANTITY(1));
+        iroha::protocol::EngineReceipt receipt;
+        ASSERT_NO_FATAL_FAILURE(readReceipt(itf, tx, receipt));
+        ASSERT_TRUE(receipt.has_call_result());
+        const auto bytes =
+            iroha::hexstringToBytestring(receipt.call_result().result_data());
+        ASSERT_TRUE(bytes);
+        if (input == get_account) {
+          EXPECT_EQ(nlohmann::json::parse(*bytes).at("json_data"),
+                    expected_details);
+          if (reference_account) {
+            EXPECT_EQ(*bytes, *reference_account);
+          } else {
+            reference_account = *bytes;
+          }
+        } else {
+          EXPECT_EQ(*bytes, expected_details);
+        }
+      }
+    }
+  }
+
   TEST_F(BurrowReceiptParity, NativeReadsPreviousBlockBeforeBatchCommit) {
     const auto deploy =
         complete(baseTx(kAdminId).callEngine(kAdminId, std::nullopt, kProbe),

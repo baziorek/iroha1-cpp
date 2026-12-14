@@ -2417,6 +2417,7 @@ namespace iroha::ametsuchi {
                               : std::numeric_limits<uint64_t>::max();
     bool found = !pagination || !pagination->first;
     bool have_entries = false;
+    bool has_nul = false;
 
     // TODO(iceseer): find first entry by log(N)
     total = 0ull;
@@ -2464,7 +2465,7 @@ namespace iroha::ametsuchi {
           result += '\"';
           result += cur_key;
           result += "\": ";
-          appendRocksDetailValue(result, value.ToStringView());
+          has_nul |= appendRocksDetailValue(result, value.ToStringView());
 
           return true;
         },
@@ -2481,6 +2482,9 @@ namespace iroha::ametsuchi {
                                     "Invalid pagination.");
 
     result += result.size() == 1ull ? "}" : "}}";
+    if (has_nul) {
+      canonicalizeRocksDetails(result);
+    }
     return result;
   }
 
