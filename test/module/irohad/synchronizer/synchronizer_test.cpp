@@ -353,6 +353,73 @@ TEST_F(SynchronizerTest, ReplaysStoreAheadBlocksBeforeDownload) {
   ASSERT_EQ(commit_event->round.block_round, target_height);
 }
 
+static BlockQuery::BlockResult localBlock(HeightType height) {
+  return std::unique_ptr<shared_model::interface::Block>(
+      clone(TestBlockBuilder().height(height).build()));
+}
+
+TEST_F(SynchronizerTest, FailedCommitRetriesShareReplayAndDownloadBudget) {
+  const HeightType end = kInitTopBlockHeight + 1000;
+  HeightType stored = end - 2;
+  HeightType applied = kInitTopBlockHeight;
+  mutableStorageExpectChain(*mutable_factory, {});
+  EXPECT_CALL(*block_query, getTopBlockHeight()).WillRepeatedly([&] {
+    return stored;
+  });
+  EXPECT_CALL(*block_query, getBlock(_)).WillRepeatedly(localBlock);
+  EXPECT_CALL(*block_loader, retrieveBlocks(end - 2, _))
+      .WillOnce(Return(ByMove(make_reader({makeCommit(end - 1),
+                                           makeCommit(end),
+                                           makeCommit(end + 1),
+                                           makeCommit(end + 2),
+                                           makeCommit(end + 3)}))));
+  EXPECT_CALL(*chain_validator, validateAndApply(_, _))
+      .WillRepeatedly([&](const auto &block, auto &) {
+        EXPECT_EQ(block->height(), ++applied);
+        return true;
+      });
+  EXPECT_CALL(*mutable_factory, commit_(_))
+      .Times(2)
+      .WillRepeatedly([&](auto &) -> CommitResult {
+        EXPECT_EQ(applied, end);
+        stored = applied;
+        return expected::makeError("world-state commit failed");
+      });
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    applied = kInitTopBlockHeight;
+    EXPECT_FALSE(synchronizer->processOutcome(consensus::VoteOther(
+        consensus::Round{end + 3, 0}, ledger_state, public_keys, hash)));
+  }
+}
+
+TEST_F(SynchronizerTest, LongLocalSuffixResumesFromLastAppliedWindow) {
+  const HeightType target = kInitTopBlockHeight + 1003;
+  HeightType applied = kInitTopBlockHeight;
+  mutableStorageExpectChain(*mutable_factory, {});
+  EXPECT_CALL(*block_query, getTopBlockHeight()).WillRepeatedly(Return(target));
+  EXPECT_CALL(*block_query, getBlock(_)).WillRepeatedly(localBlock);
+  EXPECT_CALL(*block_loader, retrieveBlocks(_, _)).Times(0);
+  EXPECT_CALL(*chain_validator, validateAndApply(_, _))
+      .WillRepeatedly([&](const auto &block, auto &) {
+        EXPECT_EQ(block->height(), ++applied);
+        return true;
+      });
+  EXPECT_CALL(*mutable_factory, commit_(_))
+      .Times(2)
+      .WillRepeatedly([&](auto &) -> CommitResult {
+        return expected::makeValue(std::make_shared<LedgerState>(
+            ledger_peers, PeerList{}, applied, hash));
+      });
+  std::shared_ptr<const LedgerState> state = ledger_state;
+  for (auto tip : {kInitTopBlockHeight + 1000, target}) {
+    auto event = synchronizer->processOutcome(consensus::VoteOther(
+        consensus::Round{target, 0}, state, public_keys, hash));
+    ASSERT_TRUE(event);
+    state = event->ledger_state;
+    ASSERT_EQ(state->top_block_info.height, tip);
+  }
+}
+
 /**
  * @given A commit from consensus and initialized components
  * @when gate have voted for other block

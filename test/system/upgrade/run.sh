@@ -423,8 +423,7 @@ SQL
   exit 0
 fi
 
-# The synchronizer currently cuts a commit after crossing a 1,000-block
-# boundary (up to 1,001 blocks). A smaller gap cannot test a second fetch.
+# Starting at height 2, the 1,000-block commit window ends at 1002.
 gap=1003
 end=$((2 + gap))
 balance="$((1 + gap)).00"
@@ -469,7 +468,7 @@ docker logs "$id-proxy" > "$work/fetches"
 cat "$work/fetches"
 awk '$1=="REFUSE" && $3==3 {bad=$2}
      $1=="SERVE" && $3==3 && bad && $2!=bad {fallback=1}
-     $1=="SERVE" && $3>=1003 && $2!=bad {chunk=1}
+     $1=="SERVE" && $3==1003 && $2!=bad {chunk=1}
      END {exit !(fallback && chunk)}' "$work/fetches"
 docker logs "$id-p3" 2>&1 | awk '
   /at handleDifferent/ {failed=0}

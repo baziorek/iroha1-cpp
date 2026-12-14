@@ -108,13 +108,16 @@ iroha::ametsuchi::CommitResult SynchronizerImpl::downloadAndCommitMissingBlocks(
     }
   }
 
+  // One world-state transaction, one budget, regardless of block source.
+  size_t remaining = 1000;
+
   // Handle store/state disagreement explicitly: blocks that sit in the
   // block store without a committed world state (e.g. after a failed
   // world-state commit) are replayed from local storage. Re-downloading
   // them would fail later on duplicate insert at commit time.
   if (auto block_query = block_query_factory_->createBlockQuery()) {
     const auto store_height = (*block_query)->getTopBlockHeight();
-    while (my_height < store_height) {
+    while (remaining && my_height < store_height) {
       const auto next_height = my_height + 1;
       auto maybe_block = (*block_query)->getBlock(next_height);
       if (iroha::expected::hasError(maybe_block)) {
@@ -140,11 +143,11 @@ iroha::ametsuchi::CommitResult SynchronizerImpl::downloadAndCommitMissingBlocks(
             "locally stored block {} failed validation", next_height));
       }
       my_height = shared_block->height();
+      --remaining;
     }
   }
 
-  if (my_height >= target_height) {
-    // already caught up — nothing to download
+  if (!remaining || my_height >= target_height) {
     return mutable_factory_->commit(std::move(storage));
   }
 
@@ -160,10 +163,6 @@ iroha::ametsuchi::CommitResult SynchronizerImpl::downloadAndCommitMissingBlocks(
         iroha::getSubscription()->notify(iroha::EventTypes::kOnIrohaStatus,
                                          status);
       });
-
-  shared_model::interface::types::HeightType const end_height = std::min(
-      my_height + shared_model::interface::types::HeightType(1000ull),
-      target_height);
 
   // TODO andrei 17.10.18 IR-1763 Add delay strategy for loading blocks
   using namespace iroha::expected;
@@ -203,13 +202,13 @@ iroha::ametsuchi::CommitResult SynchronizerImpl::downloadAndCommitMissingBlocks(
         }
 
         my_height = (*maybe_block)->height();
-        if (my_height > end_height)
+        if (--remaining == 0 || my_height > target_height)
           break;
       }
       if (auto error = std::get_if<std::string>(&block_var)) {
         log_->warn("failed to retrieve block: {}", *error);
       }
-      if (my_height >= end_height) {
+      if (!remaining || my_height >= target_height) {
         return mutable_factory_->commit(std::move(storage));
       }
       if (not peer_ok) {

@@ -74,7 +74,8 @@ During rejoin, a test relay forwards real quorum vote bundles rather than
 single votes, pins the first requested loader source unavailable, and streams
 subsequent requests from the actual alternative source(s). The joiner's log
 must show block 3 applied after the failure *within the same synchronization
-outcome*. A separate successful stream must start beyond the chunk boundary.
+outcome*. Replay and downloads share a 1,000-block commit window. A separate
+successful stream must start at height 1003, immediately after the first window.
 All peer, proxy and Torii communication stays on the private network.
 
 The client uses signed `GetBlock` at the expected **last** height (and checks
