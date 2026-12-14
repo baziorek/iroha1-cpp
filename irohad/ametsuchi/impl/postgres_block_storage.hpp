@@ -39,11 +39,22 @@ namespace iroha {
       boost::optional<std::unique_ptr<shared_model::interface::Block>> fetch(
           shared_model::interface::types::HeightType height) const override;
 
+      // Callers already holding a pool session must not lease a second one.
+      boost::optional<std::unique_ptr<shared_model::interface::Block>> fetch(
+          soci::session &sql,
+          shared_model::interface::types::HeightType height) const;
+
       std::map<shared_model::interface::types::HeightType,
                std::unique_ptr<shared_model::interface::Block>>
       fetchBlocks(
           const std::vector<shared_model::interface::types::HeightType>
               &heights) const override;
+
+      std::map<shared_model::interface::types::HeightType,
+               std::unique_ptr<shared_model::interface::Block>>
+      fetchBlocks(soci::session &sql,
+                  const std::vector<shared_model::interface::types::HeightType>
+                      &heights) const;
 
       size_t size() const override;
 

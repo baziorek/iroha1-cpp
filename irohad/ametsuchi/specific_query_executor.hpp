@@ -6,6 +6,7 @@
 #ifndef IROHA_AMETSUCHI_SPECIFIC_QUERY_EXECUTOR_HPP
 #define IROHA_AMETSUCHI_SPECIFIC_QUERY_EXECUTOR_HPP
 
+#include <boost/optional/optional_fwd.hpp>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -15,6 +16,7 @@
 
 namespace shared_model {
   namespace interface {
+    class Block;
     class Transaction;
     class Query;
     class QueryResponse;
@@ -47,6 +49,10 @@ namespace iroha {
           const std::string &account_id) const = 0;
 
      protected:
+      virtual boost::optional<std::unique_ptr<shared_model::interface::Block>>
+      fetchQueryBlock(const BlockStorage &store,
+                      shared_model::interface::types::HeightType height) const;
+
       std::unique_ptr<shared_model::interface::Transaction> receiptTransaction(
           const BlockStorage &persistent,
           shared_model::interface::types::HeightType height,

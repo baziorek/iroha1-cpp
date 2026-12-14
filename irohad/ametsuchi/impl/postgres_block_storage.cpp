@@ -133,11 +133,21 @@ PostgresBlockStorage::parseBlock(
 
 boost::optional<std::unique_ptr<shared_model::interface::Block>>
 PostgresBlockStorage::fetch(
+    shared_model::interface::types::HeightType height) const try {
+  soci::session sql(*pool_wrapper_->connection_pool_);
+  return fetch(sql, height);
+} catch (const std::exception &e) {
+  log_->error("Failed to fetch block {}: {}", height, e.what());
+  return boost::none;
+}
+
+boost::optional<std::unique_ptr<shared_model::interface::Block>>
+PostgresBlockStorage::fetch(
+    soci::session &sql,
     shared_model::interface::types::HeightType height) const {
   using QueryTuple = boost::tuple<boost::optional<std::string>>;
   QueryTuple row;
   try {
-    soci::session sql(*pool_wrapper_->connection_pool_);
     sql << "SELECT block_data FROM " << table_name_
         << " WHERE height = :height",
         soci::use(height), soci::into(row);
@@ -155,6 +165,21 @@ PostgresBlockStorage::fetch(
 std::map<shared_model::interface::types::HeightType,
          std::unique_ptr<shared_model::interface::Block>>
 PostgresBlockStorage::fetchBlocks(
+    const std::vector<shared_model::interface::types::HeightType> &heights)
+    const try {
+  if (heights.empty())
+    return {};
+  soci::session sql(*pool_wrapper_->connection_pool_);
+  return fetchBlocks(sql, heights);
+} catch (const std::exception &e) {
+  log_->error("Failed to fetch blocks: {}", e.what());
+  return {};
+}
+
+std::map<shared_model::interface::types::HeightType,
+         std::unique_ptr<shared_model::interface::Block>>
+PostgresBlockStorage::fetchBlocks(
+    soci::session &sql,
     const std::vector<shared_model::interface::types::HeightType> &heights)
     const {
   std::map<shared_model::interface::types::HeightType,
@@ -175,7 +200,6 @@ PostgresBlockStorage::fetchBlocks(
 
   // SOCI executes the SELECT while constructing the rowset.
   try {
-    soci::session sql(*pool_wrapper_->connection_pool_);
     using QueryTuple =
         boost::tuple<shared_model::interface::types::HeightType, std::string>;
     soci::rowset<QueryTuple> rowset(
@@ -223,7 +247,6 @@ iroha::expected::Result<void, std::string> PostgresBlockStorage::forEach(
   return block_height_range_ |
              [this,
               &function](auto range) -> expected::Result<void, std::string> {
-    soci::session sql(*pool_wrapper_->connection_pool_);
     while (range.min <= range.max) {
       auto maybe_block = this->fetch(range.min);
       if (maybe_block) {

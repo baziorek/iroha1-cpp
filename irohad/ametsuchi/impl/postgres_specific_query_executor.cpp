@@ -4,7 +4,6 @@
  */
 
 #include "ametsuchi/impl/postgres_specific_query_executor.hpp"
-#include "common/visitor.hpp"
 
 #include <soci/boost-optional.h>
 #include <soci/boost-tuple.h>
@@ -21,6 +20,7 @@
 #include "ametsuchi/block_storage.hpp"
 #include "ametsuchi/impl/account_detail_json.hpp"
 #include "ametsuchi/impl/executor_common.hpp"
+#include "ametsuchi/impl/postgres_block_storage.hpp"
 #include "ametsuchi/impl/soci_std_optional.hpp"
 #include "ametsuchi/impl/soci_utils.hpp"
 #include "backend/plain/account_detail_record_id.hpp"
@@ -29,6 +29,8 @@
 #include "common/bind.hpp"
 #include "common/byteutils.hpp"
 #include "common/range_tools.hpp"
+#include "common/std_format.hpp"
+#include "common/visitor.hpp"
 #include "cryptography/hash.hpp"
 #include "interfaces/common_objects/amount.hpp"
 #include "interfaces/iroha_internal/block.hpp"
@@ -53,7 +55,6 @@
 #include "interfaces/transaction.hpp"
 #include "logger/logger.hpp"
 #include "pending_txs_storage/pending_txs_storage.hpp"
-#include "common/std_format.hpp"
 
 using namespace shared_model::interface::permissions;
 
@@ -299,6 +300,15 @@ namespace iroha {
           qry.get());
     }
 
+    boost::optional<std::unique_ptr<shared_model::interface::Block>>
+    PostgresSpecificQueryExecutor::fetchQueryBlock(
+        const BlockStorage &store,
+        shared_model::interface::types::HeightType height) const {
+      if (auto pg = dynamic_cast<const PostgresBlockStorage *>(&store))
+        return pg->fetch(sql_, height);
+      return store.fetch(height);
+    }
+
     template <typename RangeGen, typename Pred, typename OutputIterator>
     iroha::expected::Result<void, std::string>
     PostgresSpecificQueryExecutor::getTransactionsFromBlockObject(
@@ -344,7 +354,10 @@ namespace iroha {
           heights.push_back(chunk_begin->first);
           entries.push_back(chunk_begin);
         }
-        auto blocks = block_store_.fetchBlocks(heights);
+        const auto pg =
+            dynamic_cast<const PostgresBlockStorage *>(&block_store_);
+        auto blocks = pg ? pg->fetchBlocks(sql_, heights)
+                         : block_store_.fetchBlocks(heights);
         for (auto const &entry_it : entries) {
           auto it = blocks.find(entry_it->first);
           if (it == blocks.end()) {
@@ -710,7 +723,7 @@ namespace iroha {
         return "could not retrieve block with given height: "
             + std::to_string(height);
       };
-      auto block = block_store_.fetch(q.height());
+      auto block = fetchQueryBlock(block_store_, q.height());
       if (not block) {
         // for some reason, block with such height was not retrieved
         return logAndReturnErrorResponse(QueryErrorType::kStatefulFailed,

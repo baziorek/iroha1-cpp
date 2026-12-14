@@ -13,6 +13,12 @@
 namespace iroha::ametsuchi {
   using namespace shared_model::interface;
 
+  boost::optional<std::unique_ptr<Block>>
+  SpecificQueryExecutor::fetchQueryBlock(const BlockStorage &store,
+                                         types::HeightType height) const {
+    return store.fetch(height);
+  }
+
   std::unique_ptr<Transaction> SpecificQueryExecutor::receiptTransaction(
       const BlockStorage &persistent,
       types::HeightType height,
@@ -20,9 +26,9 @@ namespace iroha::ametsuchi {
       std::optional<size_t> index) const {
     // A native call can read a preceding block in the same catch-up commit.
     const auto staging = receipt_staging_.lock();
-    auto block = staging ? staging->fetch(height) : boost::none;
+    auto block = staging ? fetchQueryBlock(*staging, height) : boost::none;
     if (!block)
-      block = persistent.fetch(height);
+      block = fetchQueryBlock(persistent, height);
     if (block && *block) {
       const auto transactions = (*block)->transactions();
       if (index) {

@@ -4,14 +4,19 @@
  */
 
 #include "ametsuchi/impl/postgres_block_storage.hpp"
-#include "ametsuchi/impl/postgres_block_storage_factory.hpp"
-#include "ametsuchi/impl/in_memory_block_storage.hpp"
-#include "ametsuchi/impl/storage_base.hpp"
 
 #include <soci/soci.h>
 
+#include <array>
+#include <chrono>
+#include <future>
+
+#include "ametsuchi/impl/in_memory_block_storage.hpp"
 #include "ametsuchi/impl/k_times_reconnection_strategy.hpp"
+#include "ametsuchi/impl/postgres_block_storage_factory.hpp"
 #include "ametsuchi/impl/postgres_options.hpp"
+#include "ametsuchi/impl/postgres_specific_query_executor.hpp"
+#include "ametsuchi/impl/storage_base.hpp"
 #include "backend/protobuf/proto_transport_factory.hpp"
 #include "common/result.hpp"
 #include "framework/config_helper.hpp"
@@ -144,6 +149,52 @@ TEST_F(PostgresBlockStorageTest, FetchExisting) {
 
   auto block_var = *(block_storage_->fetch(block.height()));
   ASSERT_EQ(block.blob(), block_var->blob());
+}
+
+TEST_F(PostgresBlockStorageTest, ReceiptReadsNeedNoSparePoolConnection) {
+  class ReceiptReader : public PostgresSpecificQueryExecutor {
+   public:
+    using PostgresSpecificQueryExecutor::PostgresSpecificQueryExecutor;
+    using SpecificQueryExecutor::receiptTransaction;
+  };
+  const auto tx = TestTransactionBuilder().creatorAccountId(creator_).build();
+  const auto block =
+      TestBlockBuilder().height(height_).transactions(std::array{tx}).build();
+  ASSERT_TRUE(block_storage_->insert(clone(block)));
+  auto staged =
+      std::shared_ptr<BlockStorage>(PostgresBlockStorageFactory(
+                                        pool_wrapper_,
+                                        block_factory_,
+                                        [] { return "receipt_stage"; },
+                                        storage_logger_)
+                                        .create()
+                                        .assumeValue());
+  ASSERT_TRUE(staged->insert(clone(TestBlockBuilder()
+                                       .height(height_ + 1)
+                                       .transactions(std::array{tx})
+                                       .build())));
+
+  soci::session sql(*pool_wrapper_->connection_pool_);
+  ReceiptReader query(
+      sql, *block_storage_, nullptr, nullptr, nullptr, storage_logger_);
+  query.setReceiptStaging(staged);
+  std::vector<std::unique_ptr<soci::session>> other_queries;
+  for (int i = 1; i < pool_size_; ++i)
+    other_queries.emplace_back(
+        std::make_unique<soci::session>(*pool_wrapper_->connection_pool_));
+
+  auto result = std::async(std::launch::async, [&] {
+    for (auto height : {height_, height_ + 1}) {
+      auto resolved =
+          query.receiptTransaction(*block_storage_, height, tx.hash());
+      EXPECT_EQ(resolved->hash(), tx.hash());
+    }
+  });
+  const auto status = result.wait_for(std::chrono::seconds(5));
+  other_queries
+      .clear();  // Let a regressing reader finish instead of hanging the suite.
+  EXPECT_EQ(status, std::future_status::ready);
+  result.get();
 }
 
 /**
