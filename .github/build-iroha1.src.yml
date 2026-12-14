@@ -226,7 +226,7 @@ jobs:
           cat /tmp/comment_body
           ## Published artifacts must come from tested builds: reject any
           ## build spec that disables test compilation/CTest on tag refs.
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && grep -q 'skip_testing' /tmp/comment_body; then
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && grep -Eq 'skip[-_]testing' /tmp/comment_body; then
             echo "::error::skip_testing is not allowed for tag builds - published artifacts require passing tests"
             exit 1
           fi
