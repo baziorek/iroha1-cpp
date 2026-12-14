@@ -88,7 +88,7 @@ List of files
 - `pre-commit-hook.sh`
   See docs of make-workflows. Use instead of pre-commit as `ln -s ../../.github/pre-commit-hook.sh .git/hooks/pre-commit`, reserv alternative.
 - `TESTS_ALLOWED_TO_FAIL`
-  One day tests of Iroha became failing. To fix CI and postpone fixing tests, this file was invented. It allows CI to pass even when listed tests are failing. DO NOT USE UNLESS YOU DEFINITELY KNOW WHAT'S GOING. KEEP IT EMPTY.
+  Diagnostic builds may tolerate listed failures. Tag builds and every build selected for a published runtime image require all CTest categories to pass, including on branch pushes.
 
 Worth noting
 -----
