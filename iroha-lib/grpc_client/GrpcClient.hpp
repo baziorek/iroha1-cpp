@@ -84,9 +84,11 @@ public:
     ToriiResponse getTxStatus(const std::string& tx_hash);
     grpc::Status getTxStatus(
             const std::string& tx_hash,
+            ToriiResponse* response);
+    grpc::Status getTxStatus(
+            const std::string& tx_hash,
             ToriiResponse* response,
-            std::chrono::system_clock::time_point deadline
-                    = std::chrono::system_clock::time_point::max());
+            std::chrono::system_clock::time_point deadline);
 
     std::unique_ptr<TxStatusStream> sendStatusStream(
             const std::string& tx_hash);
