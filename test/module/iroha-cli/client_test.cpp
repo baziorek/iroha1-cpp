@@ -7,7 +7,6 @@
 #include <chrono>
 
 #include "model/converters/pb_common.hpp"
-#include "tx_status_utils.hpp"
 
 namespace {
   class PollService final : public iroha::protocol::CommandService_v1::Service {
@@ -52,13 +51,11 @@ namespace {
       service.return_pending_once = pending;
       const auto response = client.sendTx(tx);
       ASSERT_TRUE(response.status.ok());
-      EXPECT_EQ(response.answer.tx_hash(), hash);
-      EXPECT_EQ(response.answer.tx_status(),
-                pending ? iroha::protocol::MST_PENDING
-                        : iroha::protocol::UNKNOWN_STATUS);
-      if (!pending) {
-        EXPECT_NE(iroha_cli::getTxStatusMessage(response.answer).find(hash),
-                  std::string::npos);
+      EXPECT_EQ(response.tx_hash, hash);
+      ASSERT_EQ(response.last_status.has_value(), pending);
+      if (pending) {
+        EXPECT_EQ(response.last_status->tx_status(), iroha::protocol::MST_PENDING);
+        EXPECT_EQ(response.last_status->tx_hash(), hash);
       }
     }
     server->Shutdown();

@@ -17,9 +17,9 @@ namespace iroha_cli {
                        const std::optional<iroha_lib::TlsOptions> &tls)
       : client_(std::move(target_ip), port, tls) {}
 
-  CliClient::Response<iroha::protocol::ToriiResponse> CliClient::sendTx(
+  CliClient::SubmissionResult CliClient::sendTx(
       const iroha::protocol::Transaction &tx) {
-    CliClient::Response<iroha::protocol::ToriiResponse> response;
+    SubmissionResult response;
     response.status = client_.send(tx);
     if (not response.status.ok()) {
       return response;
@@ -36,7 +36,7 @@ namespace iroha_cli {
         iroha::protocol::TxStatus::STATELESS_VALIDATION_FAILED,
         iroha::protocol::TxStatus::STATEFUL_VALIDATION_FAILED};
 
-    const auto tx_hash = iroha::hash(tx).to_hexstring();
+    response.tx_hash = iroha::hash(tx).to_hexstring();
 
     // Bound the whole wait: each status RPC gets its own deadline and the
     // poll loop stops at an overall deadline, so 25 attempts cannot turn
@@ -44,13 +44,6 @@ namespace iroha_cli {
     const auto poll_deadline =
         std::chrono::system_clock::now() + std::chrono::seconds(30);
     const auto rpc_deadline = std::chrono::seconds(5);
-
-    // The last response that actually came back from the status endpoint.
-    // Failed RPCs must not overwrite it - an empty protobuf would
-    // otherwise be presented as a stateless rejection.
-    iroha::protocol::ToriiResponse last_valid;
-    bool have_valid = false;
-    bool have_final = false;
 
     for (int attempt = 0; attempt < 25; ++attempt) {
       const auto now = std::chrono::system_clock::now();
@@ -61,30 +54,16 @@ namespace iroha_cli {
 
       iroha::protocol::ToriiResponse poll_answer;
       const auto status =
-          client_.getTxStatus(tx_hash, &poll_answer, deadline);
+          client_.getTxStatus(response.tx_hash, &poll_answer, deadline);
       if (status.ok()) {
-        last_valid = poll_answer;
-        have_valid = true;
-        if (final_statuses.count(poll_answer.tx_status()) != 0) {
-          have_final = true;
+        response.last_status = std::move(poll_answer);
+        if (final_statuses.count(response.last_status->tx_status()) != 0) {
           break;
         }
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
 
-    if (have_final || have_valid) {
-      // Final verdict, or at least the freshest real status (e.g. still
-      // MST_PENDING) - report what the endpoint actually said.
-      response.answer = last_valid;
-      return response;
-    }
-
-    // No verdict was ever received: report the hash with an explicit
-    // unknown outcome instead of an empty response masquerading as a
-    // rejection.
-    response.answer.set_tx_hash(tx_hash);
-    response.answer.set_tx_status(iroha::protocol::UNKNOWN_STATUS);
     return response;
   }
 

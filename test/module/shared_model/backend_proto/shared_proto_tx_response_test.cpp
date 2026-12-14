@@ -30,9 +30,6 @@ TEST(ProtoTxResponse, TxResponseLoad) {
 
   boost::for_each(boost::irange(0, tx_status_enum->value_count()), [&](auto i) {
     const auto status = tx_status_enum->value(i)->number();
-    // UNKNOWN_STATUS is synthesized by the polling client, not the node.
-    if (status == iroha::protocol::UNKNOWN_STATUS)
-      return;
     response.GetReflection()->SetEnumValue(&response, tx_status, status);
     auto model_response = shared_model::proto::TransactionResponse(response);
     ASSERT_EQ(i, model_response.get().index());
