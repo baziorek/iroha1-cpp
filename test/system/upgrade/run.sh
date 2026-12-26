@@ -151,6 +151,17 @@ wait_ready() {
   done
   return 1
 }
+wait_log() {
+  local n=$1 pattern=$2 end=$((SECONDS + 45))
+  while (( SECONDS < end )); do
+    docker logs "$id-p$n" > "$work/log$n" 2>&1
+    if grep -Em1 "$pattern" "$work/log$n"; then return; fi
+    [[ $(docker inspect -f '{{.State.Running}}' "$id-p$n") == true ]] || break
+    sleep .2
+  done
+  echo "peer$n did not log: $pattern" >&2
+  return 1
+}
 wait_snapshot() {
   local n=$1 end=$((SECONDS + $2)) value
   shift 2
@@ -269,17 +280,6 @@ if [[ $scenario == startup ]]; then
     done
     "$observed"
     rm "$block.saved"
-  }
-  wait_log() {
-    local n=$1 pattern=$2 end=$((SECONDS + 45))
-    while (( SECONDS < end )); do
-      docker logs "$id-p$n" > "$work/log$n" 2>&1
-      if grep -Em1 "$pattern" "$work/log$n"; then return; fi
-      [[ $(docker inspect -f '{{.State.Running}}' "$id-p$n") == true ]] || break
-      sleep .2
-    done
-    echo "peer$n did not log: $pattern" >&2
-    return 1
   }
   fixture_votes() {
     docker exec "$client" /probe startup "$mode"
@@ -400,12 +400,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_fail_commit(
 SQL
   tx=$(probe send 0 1)
   reference=$(wait_snapshot 0 90 3 2.00 "$tx")
-  for ((i=0; i<100; i++)); do
-    docker logs "$id-p3" > "$work/fault-log" 2>&1
-    if grep -Fq 'fixture deferred WSV commit failed' "$work/fault-log"; then break; fi
-    sleep .1
-  done
-  grep -m1 -F 'fixture deferred WSV commit failed' "$work/fault-log"
+  wait_log 3 'fixture deferred WSV commit failed'
   file="$work/p3/blocks/0000000000000003"
   test -s "$file"
   persisted=$(jq -r '.blockV1.payload.height' "$file")
@@ -413,12 +408,17 @@ SQL
   echo "FAULT persistent block=$persisted applied=$applied"
   [[ $persisted == 3 && $applied == 2 ]]
   sql -c 'DELETE FROM fixture_fault'
-  # Without restart or resubmission, catch-up must repair the transient
-  # mismatch. A matching block file alone is never sufficient for success.
-  if ! assert_snapshot "$reference" 3 45 3 2.00 "$tx"; then
-    docker logs "$id-p3" 2>&1 | awk '/file already exists|Failed to insert block/{if (++n<=3) print}'
+  # The running node cannot tell whether COMMIT took effect. It must
+  # refuse replay until restart reconciles the durable tip with the file.
+  wait_log 3 'Transaction unresolved[.] Recover the WSV before replay[.]'
+  stop_node 3
+  applied=$(sql -c 'SELECT height FROM top_block_info')
+  if [[ $applied != 2 ]]; then
+    echo "Expected WSV height 2 before restart, got $applied" >&2
     exit 1
   fi
+  start_node 3 restart
+  assert_snapshot "$reference" 3 90 3 2.00 "$tx"
   echo "REPAIRED $reference"
   exit 0
 fi

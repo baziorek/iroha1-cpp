@@ -157,8 +157,10 @@ will progress. Both modes retain all tip, status, fallback and restart checks.
 * `failed-commit`: a deferred constraint trigger on one disposable peer
   raises **at commit**, after the flat block file was persisted. The harness
   checks the file at height 3 and SQL applied height 2 before disarming the
-  fault. Without another submission or restart the peer must recover the
-  correct height, hash, balance and transaction status.
+  fault. The running peer must refuse replay after the uncertain commit and
+  leave the SQL height at 2 through shutdown. On restart with the same WSV
+  and no new submissions, the peer must recover the correct height, hash,
+  balance and transaction status.
 
 ## Earlier rebuild/catch-up run (Linux x86-64, 2026-12-13)
 
