@@ -1,5 +1,5 @@
 /// @file CallEngineExample.cpp
-/// @brief End-to-end EVM example: grants the user account the
+/// @brief End-to-end Burrow (EVM) example: grants the user account the
 /// can_call_engine role permission, deploys a minimal Solidity contract
 /// through a CallEngine command, calls its setter and getter, and reads
 /// the getter result back via the GetEngineReceipts query.

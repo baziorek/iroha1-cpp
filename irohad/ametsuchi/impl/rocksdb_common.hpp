@@ -18,6 +18,7 @@
 #include <rocksdb/table.h>
 #include <rocksdb/utilities/transaction.h>
 #include <rocksdb/utilities/transaction_db.h>
+#include "ametsuchi/impl/account_detail_json.hpp"
 #include "ametsuchi/impl/database_cache/cache.hpp"
 #include "ametsuchi/impl/executor_common.hpp"
 #include "common/disable_warnings.h"
@@ -1740,12 +1741,19 @@ namespace iroha::ametsuchi {
   inline expected::Result<std::optional<std::string_view>, DbError>
   forTransactionStatus(RocksDbCommon &common,
                        shared_model::crypto::Hash const &tx_hash) {
-    return dbCall<std::string_view, kOp, kSc>(
+    // Keep the binary storage key, but do not embed its raw bytes in
+    // diagnostics: these are also sent in protobuf string fields.
+    auto status = executeOperation<kOp, kSc>(
         common,
+        [&] {
+          return runtimeFormat(fmtstrings::kTransactionStatus, tx_hash.hex());
+        },
         RocksDBPort::ColumnFamilyType::kWsv,
         fmtstrings::kTransactionStatus,
         std::string_view((char const *)tx_hash.blob().data(),
                          tx_hash.blob().size()));
+    RDB_ERROR_CHECK(status);
+    return loadValue<kOp, std::string_view>(common, status);
   }
 
   /**
@@ -2416,6 +2424,7 @@ namespace iroha::ametsuchi {
                               : std::numeric_limits<uint64_t>::max();
     bool found = !pagination || !pagination->first;
     bool have_entries = false;
+    bool has_nul = false;
 
     // TODO(iceseer): find first entry by log(N)
     total = 0ull;
@@ -2462,9 +2471,8 @@ namespace iroha::ametsuchi {
 
           result += '\"';
           result += cur_key;
-          result += "\": \"";
-          result += value.ToStringView();
-          result += '\"';
+          result += "\": ";
+          has_nul |= appendRocksDetailValue(result, value.ToStringView());
 
           return true;
         },
@@ -2481,6 +2489,9 @@ namespace iroha::ametsuchi {
                                     "Invalid pagination.");
 
     result += result.size() == 1ull ? "}" : "}}";
+    if (has_nul) {
+      canonicalizeRocksDetails(result);
+    }
     return result;
   }
 

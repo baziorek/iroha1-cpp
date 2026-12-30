@@ -13,7 +13,7 @@ target_link_libraries(iroha_lib_examples_test
     )
 
 # Paths of the example executables, resolved at generate time.
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iroha_lib_examples_paths.h
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/iroha_lib_examples_paths.h
         CONTENT [==[
 #pragma once
 #define IROHA_EXAMPLE_TX "$<TARGET_FILE:irohalib_TxExample_example>"
@@ -27,7 +27,7 @@ file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iroha_lib_examples_paths.h
 ]==]
     )
 target_include_directories(iroha_lib_examples_test PRIVATE
-    ${CMAKE_CURRENT_BINARY_DIR})
+    ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>)
 
 # make sure the examples are built before the test runs
 add_dependencies(iroha_lib_examples_test

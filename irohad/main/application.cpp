@@ -429,6 +429,7 @@ Irohad::RunResult Irohad::initStorage(
           pool_wrapper,
           PgConnectionInit::init(
               startup_wsv_data_policy, *pg_opt_, log_manager_));
+      IROHA_EXPECTED_ERROR_CHECK(PgConnectionInit::ensureBurrowTopicOrder(*pool_wrapper));
       pool_wrapper_ = std::move(pool_wrapper);
     } break;
 
@@ -1154,6 +1155,11 @@ Irohad::RunResult Irohad::run() {
         and maybe_subscription) {
       maybe_subscription->notify(EventTypes::kOnProposal, event);
       auto verified_proposal = maybe_simulator->processProposal(event);
+      // A local failure to validate a real proposal must not become a vote
+      // for an empty round. Preserve normal voting when no proposal arrived.
+      if (event.proposal and not verified_proposal.verified_proposal_result) {
+        return;
+      }
       maybe_subscription->notify(EventTypes::kOnVerifiedProposal,
                                  verified_proposal);
       maybe_tx_processor->processVerifiedProposalCreatorEvent(

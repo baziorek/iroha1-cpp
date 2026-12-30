@@ -135,6 +135,13 @@ addtest(engine_call_test
         acceptance_fixture
         integration_framework
         )
+    find_package(nlohmann_json CONFIG REQUIRED)
+    addtest(burrow_receipt_parity_test burrow_receipt_parity_test.cpp)
+    target_link_libraries(burrow_receipt_parity_test
+        acceptance_fixture
+        integration_framework
+        nlohmann_json::nlohmann_json
+        )
 
 addtest(get_role_permissions_test
     get_role_permissions_test.cpp
@@ -210,3 +217,7 @@ target_link_libraries(set_setting_value_test
     acceptance_fixture
     integration_framework
     )
+
+addtest(burrow_account_detail_test burrow_account_detail_test.cpp)
+target_link_libraries(burrow_account_detail_test
+    acceptance_fixture integration_framework nlohmann_json::nlohmann_json)

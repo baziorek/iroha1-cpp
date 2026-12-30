@@ -19,7 +19,9 @@
 #include "cli_flag_io.hpp"
 #include "cli_json_io.hpp"
 #include "client.hpp"
+#include "common/files.hpp"
 #include "common/result.hpp"
+#include "common/result_try.hpp"
 #include "converters/protobuf/json_proto_converter.hpp"
 #include "cryptography/ed25519_sha3_impl/internal/ed25519_impl.hpp"
 #include "datetime/time.hpp"
@@ -28,7 +30,7 @@
 #include "iroha-lib/model/Tx.hpp"
 #include "logger/logger.hpp"
 #include "logger/logger_manager.hpp"
-#include "model/converters/json_block_factory.hpp"
+#include "model/converters/json_transaction_factory.hpp"
 #include "model/converters/json_query_factory.hpp"
 #include "model/converters/pb_common.hpp"
 #include "model/converters/pb_query_factory.hpp"
@@ -119,6 +121,31 @@ std::optional<iroha_lib::TlsOptions> loadTlsOptions(
   return options;
 }
 
+// Interactive saves use protobuf JSON (a nested payload). Older CLI files use
+// a flat object; never pass a signed protobuf payload through the legacy model.
+template <typename Message, typename LegacyParser>
+iroha::expected::Result<Message, std::string> loadSignedJson(
+    const std::string &path, LegacyParser parse_legacy) {
+  IROHA_EXPECTED_TRY_GET_VALUE(text, iroha::readTextFile(path));
+  auto doc = stringToJson(text);
+  if (!doc || !doc->IsObject())
+    return iroha::expected::makeError("Expected a JSON object in " + path);
+  if (doc->HasMember("payload"))
+    return shared_model::converters::protobuf::jsonToProto<Message>(std::move(text));
+  if (auto message = parse_legacy(*doc))
+    return iroha::expected::makeValue(std::move(*message));
+  return iroha::expected::makeError("Invalid legacy JSON in " + path);
+}
+
+auto loadTransaction(const std::string &path) {
+  return loadSignedJson<iroha::protocol::Transaction>(
+      path, [](const auto &doc) -> std::optional<iroha::protocol::Transaction> {
+        if (auto old = JsonTransactionFactory{}.deserialize(doc))
+          return PbTransactionFactory{}.serialize(*old);
+        return std::nullopt;
+      });
+}
+
 int main(int argc, char *argv[]) {
   auto log_manager = std::make_shared<logger::LoggerManagerTree>(
                          logger::LoggerConfig{logger::LogLevel::kInfo,
@@ -180,19 +207,13 @@ int main(int argc, char *argv[]) {
       }
       writeGenesisBlock(block.assumeValue());
     } else {
-      rapidjson::Document doc;
-      std::ifstream file(FLAGS_genesis_transaction);
-      rapidjson::IStreamWrapper isw(file);
-      doc.ParseStream(isw);
-      auto some_tx = JsonTransactionFactory{}.deserialize(doc);
-      if (not some_tx) {
-        logger->error(
-            "Cannot deserialize genesis transaction (problem with file reading "
-            "or illformed json?)");
+      auto tx = loadTransaction(FLAGS_genesis_transaction);
+      if (iroha::expected::hasError(tx)) {
+        logger->error("Cannot load genesis transaction: {}", tx.assumeError());
         return EXIT_FAILURE;
       }
-      auto tx = PbTransactionFactory().serialize(*some_tx);
-      auto block = iroha_lib::generateGenesisBlockFromTransactions({tx});
+      auto block =
+          iroha_lib::generateGenesisBlockFromTransactions({tx.assumeValue()});
       if (auto e = iroha::expected::resultToOptionalError(block)) {
         logger->error("Cannot generate genesis block: {}", e.value());
         return EXIT_FAILURE;
@@ -228,46 +249,27 @@ int main(int argc, char *argv[]) {
     if (not FLAGS_json_transaction.empty()) {
       logger->info(
           "Send transaction to {}:{} ", FLAGS_peer_ip, FLAGS_torii_port);
-      // Read from file
-      std::ifstream file(FLAGS_json_transaction);
-      std::string str((std::istreambuf_iterator<char>(file)),
-                      std::istreambuf_iterator<char>());
-      iroha::model::converters::JsonTransactionFactory serializer;
-      auto doc = iroha::model::converters::stringToJson(str);
-      if (not doc) {
-        logger->error("Json has wrong format.");
+      auto tx = loadTransaction(FLAGS_json_transaction);
+      if (iroha::expected::hasError(tx)) {
+        logger->error("{}", tx.assumeError());
         return EXIT_FAILURE;
       }
-      auto tx_opt = serializer.deserialize(doc.value());
-      if (not tx_opt) {
-        logger->error("Json transaction has wrong format.");
-        return EXIT_FAILURE;
-      } else {
-        response_handler.handle(
-            client.sendTx(PbTransactionFactory().serialize(*tx_opt)));
-      }
+      response_handler.handle(client.sendTx(tx.assumeValue()));
     }
     if (not FLAGS_json_query.empty()) {
       logger->info("Send query to {}:{}", FLAGS_peer_ip, FLAGS_torii_port);
-      std::ifstream file(FLAGS_json_query);
-      std::string str((std::istreambuf_iterator<char>(file)),
-                      std::istreambuf_iterator<char>());
-      iroha::model::converters::JsonQueryFactory serializer(
-          json_qry_factory_log);
-      auto query_opt = serializer.deserialize(std::move(str));
-      if (not query_opt) {
-        logger->error("Json has wrong format.");
+      auto query = loadSignedJson<iroha::protocol::Query>(
+          FLAGS_json_query, [&](const auto &doc) -> std::optional<iroha::protocol::Query> {
+            if (auto old = JsonQueryFactory(json_qry_factory_log).deserialize(doc))
+              if (auto pb = PbQueryFactory(pb_qry_factory_log).serialize(*old))
+                return *pb;
+            return std::nullopt;
+          });
+      if (iroha::expected::hasError(query)) {
+        logger->error("{}", query.assumeError());
         return EXIT_FAILURE;
-      } else {
-        auto serialized =
-            PbQueryFactory(pb_qry_factory_log).serialize(*query_opt);
-        if (serialized) {
-          auto response = client.sendQuery(*serialized);
-          response_handler.handle(response);
-        } else {
-          logger->error("Cannot serialize query to protobuf format.");
-        }
       }
+      response_handler.handle(client.sendQuery(query.assumeValue()));
     }
   }
   // Non-interactive JSON-driven transaction/query submission
