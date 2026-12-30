@@ -6,6 +6,7 @@
 #include "main/impl/pg_connection_init.hpp"
 
 #include <libpq-fe.h>
+#include <stdexcept>
 
 #include <boost/functional/hash.hpp>
 #include <boost/range/adaptor/transformed.hpp>
@@ -387,7 +388,9 @@ CREATE TABLE IF NOT EXISTS burrow_tx_logs (
 );
 CREATE TABLE IF NOT EXISTS burrow_tx_logs_topics (
     topic varchar(64),
-    log_idx integer references burrow_tx_logs(log_idx)
+    log_idx integer references burrow_tx_logs(log_idx),
+    topic_index integer NOT NULL CHECK (topic_index >= 0),
+    UNIQUE (log_idx, topic_index)
 );
 CREATE INDEX IF NOT EXISTS burrow_tx_logs_topics_log_idx
     ON burrow_tx_logs_topics
@@ -397,6 +400,42 @@ CREATE INDEX IF NOT EXISTS burrow_tx_logs_topics_log_idx
     session << prepare_tables_sql;
   }
 }  // namespace
+
+iroha::expected::Result<void, std::string>
+PgConnectionInit::ensureBurrowTopicOrder(PoolWrapper &pool) try {
+  soci::session sql(*pool.connection_pool_);
+  auto has_positions = [&] {
+    int found = 0;
+    sql << "SELECT count(*) FROM information_schema.columns "
+           "WHERE table_schema=current_schema() AND table_name='burrow_tx_logs_topics' "
+           "AND column_name='topic_index'", soci::into(found);
+    return found != 0;
+  };
+  if (!has_positions()) {
+    soci::transaction migration(sql);
+    sql << "SET LOCAL lock_timeout = '10s'";
+    sql << "LOCK TABLE burrow_tx_logs_topics IN ACCESS EXCLUSIVE MODE";
+    if (!has_positions()) {
+      int ambiguous = 0;
+      sql << "SELECT EXISTS (SELECT 1 FROM burrow_tx_logs_topics "
+             "GROUP BY log_idx HAVING count(*) > 1)::integer",
+          soci::into(ambiguous);
+      if (ambiguous) {
+        return "Ambiguous legacy Burrow topic order: a log has multiple "
+               "topics without positions. Replay canonical blocks on a copy "
+               "with Burrow enabled; do not drop the original database.";
+      }
+      sql << "ALTER TABLE burrow_tx_logs_topics ADD COLUMN topic_index integer";
+      sql << "UPDATE burrow_tx_logs_topics SET topic_index=0";
+      sql << "ALTER TABLE burrow_tx_logs_topics ALTER COLUMN topic_index SET NOT NULL, "
+             "ADD CHECK (topic_index >= 0), ADD UNIQUE (log_idx, topic_index)";
+    }
+    migration.commit();
+  }
+  return {};
+} catch (const std::exception &e) {
+  return std::format("Could not preserve Burrow topic order: {}", e.what());
+}
 
 iroha::expected::Result<std::shared_ptr<iroha::ametsuchi::PoolWrapper>,
                         std::string>
@@ -468,12 +507,17 @@ PgConnectionInit::prepareConnectionPool(
   try {
     auto try_rollback = [&](soci::session &session) {
       if (enable_prepared_transactions) {
-        rollbackPrepared(session, options.preparedBlockName())
-            .match([](auto &&v) {},
-                   [&](auto &&e) {
-                     log_manager->getLogger()->warn(
-                         "rollback on creation has failed: {}", e.error);
-                   });
+        int pending = 0;
+        session << "SELECT count(*) FROM pg_prepared_xacts "
+                   "WHERE database = current_database() AND gid = :gid",
+            soci::use(options.preparedBlockName(), "gid"), soci::into(pending);
+        if (pending != 0) {
+          auto rollback = rollbackPrepared(session, options.preparedBlockName());
+          if (iroha::expected::hasError(rollback)) {
+            throw std::runtime_error("Failed to roll back prepared block: "
+                                     + rollback.assumeError());
+          }
+        }
       }
     };
 

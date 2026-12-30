@@ -92,7 +92,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),
@@ -189,7 +188,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),
@@ -391,7 +389,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),
@@ -711,7 +708,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),
@@ -1072,7 +1068,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),
@@ -1246,7 +1241,6 @@ jobs:
         if: github.event.comment
         run: >
           curl -fsSL ${{github.event.issue.pull_request.url}} -H "Authorization: token ${{github.token}}" | jq -r '
-
             "PR_REF="+.head.ref,
             "PR_SHA="+.head.sha,
             "PR_NUM="+(.number|tostring),

@@ -14,6 +14,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <google/protobuf/util/json_util.h>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -28,6 +29,7 @@
 #include <sstream>
 #include <string>
 
+#include "block.pb.h"
 #include "builders/protobuf/transaction.hpp"
 #include "common/result.hpp"
 #include "cryptography/blob.hpp"
@@ -37,7 +39,8 @@
 #include "framework/integration_framework/integration_test_framework.hpp"
 #include "framework/test_logger.hpp"
 #include "interfaces/permissions.hpp"
-#include "model/Query.hpp"
+#include "iroha-lib/model/Query.hpp"
+#include "iroha-lib/model/utils/error_codes.hpp"
 #include "model/Tx.hpp"
 #include "model/converters/json_common.hpp"
 #include "model/converters/json_query_factory.hpp"
@@ -306,6 +309,56 @@ TEST_F(IrohaCliNoNodeTest, GenesisBlockFromTransaction)
     EXPECT_TRUE(fs::exists(dir.path() / "genesis.block"));
 }
 
+TEST_F(IrohaCliNoNodeTest, GenesisPreservesInteractiveTransaction)
+{
+    TempWorkDir dir;
+    std::ofstream(dir.path() / "admin@test.pub") << kAdminKeypair.publicKey();
+    std::ofstream(dir.path() / "admin@test.priv") << kAdminKeypair.privateKey().hex();
+    const auto saved = runCli(dir.path().string(),
+        {"--interactive", "--account_name=admin@test", "--key_path=."}, 30,
+        "tx\ncrt_dmn cli-domain user\nsave tx.json\n");
+    ASSERT_EQ(saved.exit_code, 0) << saved.output;
+    const auto generated = runCli(dir.path().string(),
+        {"--genesis_block", "--genesis_transaction=tx.json", "--interactive=false"});
+    ASSERT_EQ(generated.exit_code, 0) << generated.output;
+
+    std::ifstream tx_file(dir.path() / "tx.json");
+    std::ifstream block_file(dir.path() / "genesis.block");
+    iroha::protocol::Transaction tx;
+    iroha::protocol::Block block;
+    ASSERT_TRUE(google::protobuf::util::JsonStringToMessage(
+        std::string(std::istreambuf_iterator<char>(tx_file), {}), &tx).ok());
+    ASSERT_TRUE(google::protobuf::util::JsonStringToMessage(
+        std::string(std::istreambuf_iterator<char>(block_file), {}), &block).ok());
+    ASSERT_GT(tx.signatures_size(), 0);
+    const auto& payload = block.block_v1().payload();
+    ASSERT_EQ(payload.transactions_size(), 1);
+    EXPECT_EQ(payload.transactions(0).SerializeAsString(), tx.SerializeAsString());
+}
+
+TEST_F(IrohaCliNoNodeTest, TransactionHistoryPageSizes)
+{
+    iroha_lib::QueryGenerator generator;
+    auto account = generator.generateGetAccountTransactions(kAdminAccountId, 1, 1);
+    auto asset = generator.generateGetAccountAssetTransactions(
+        kAdminAccountId, 2, 1, "coin#test");
+    EXPECT_EQ(account->payload().get_account_transactions().pagination_meta().page_size(), 10);
+    EXPECT_EQ(asset->payload().get_account_asset_transactions().pagination_meta().page_size(), 10);
+
+    account = generator.generateGetAccountTransactions(
+        kAdminAccountId, 3, 1, {}, {}, {}, {}, {}, 7);
+    asset = generator.generateGetAccountAssetTransactions(
+        kAdminAccountId, 4, 1, "coin#test", {}, {}, {}, {}, {}, 31);
+    EXPECT_EQ(account->payload().get_account_transactions().pagination_meta().page_size(), 7);
+    EXPECT_EQ(asset->payload().get_account_asset_transactions().pagination_meta().page_size(), 31);
+}
+
+TEST_F(IrohaCliNoNodeTest, QuorumAboveSignatoryCount)
+{
+    EXPECT_EQ(errorCodeToHumanReadable("SetQuorum", command_error::set_quorum::kInvalidQuorum),
+              "Requested quorum exceeds the account's signatory count");
+}
+
 class IrohaCliTest : public ::testing::Test {
  protected:
     void SetUp() override
@@ -403,6 +456,40 @@ TEST_F(IrohaCliTest, InteractiveTransactionAndQuery)
         << "CLI output:\n" << result.output;
     EXPECT_NE(result.output.find(kAdminAccountId), std::string::npos)
         << "CLI output:\n" << result.output;
+}
+
+TEST_F(IrohaCliTest, SubmitOfflineSavedTransactionAndQuery)
+{
+    TempWorkDir dir;
+    std::ofstream(dir.path() / "admin@test.pub") << kAdminKeypair.publicKey();
+    std::ofstream(dir.path() / "admin@test.priv") << kAdminKeypair.privateKey().hex();
+    std::ofstream(dir.path() / "keep.json") << "existing file";
+    const auto saved = runCli(dir.path().string(),
+        {"--interactive", "--account_name=admin@test", "--key_path=."}, 30,
+        "tx\n"
+        "grant_perm admin@test invalid_grant\n"
+        "revoke_perm admin@test invalid_revoke\n"
+        "crt_role offline 1 1 0 0 0 0 0 0\n"
+        "save tx.json\n"
+        "qry\n"
+        "get_tx abcd\n"
+        "save keep.json\n"
+        "get_role_perm offline\n"
+        "save qry.json\n");
+    ASSERT_EQ(saved.exit_code, 0) << saved.output;
+    EXPECT_NE(saved.output.find("Unknown permission 'invalid_grant'"), std::string::npos);
+    EXPECT_NE(saved.output.find("Unknown permission 'invalid_revoke'"), std::string::npos);
+    EXPECT_NE(saved.output.find("Invalid transaction hash 'abcd'"), std::string::npos);
+    std::ifstream kept(dir.path() / "keep.json");
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(kept), {}), "existing file");
+    const auto submitted = runCli(dir.path().string(),
+        {"--interactive=false", "--json_transaction=tx.json", "--json_query=qry.json",
+         "--torii_port=" + std::to_string(itf_->toriiPort())});
+    ASSERT_EQ(submitted.exit_code, 0) << submitted.output;
+    EXPECT_NE(submitted.output.find("successfully committed"), std::string::npos)
+        << submitted.output;
+    EXPECT_NE(submitted.output.find("can_get_my_account"), std::string::npos)
+        << submitted.output;
 }
 
 }  // namespace

@@ -4,6 +4,7 @@
  */
 
 #include "interactive/interactive_transaction_cli.hpp"
+#include "interactive/proto_json_io.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -521,7 +522,10 @@ namespace iroha_cli {
       auto res = handleParse<std::shared_ptr<TxCommandApplier>>(
           this, line, command_handlers_, command_params_map_);
 
-      if (not res) {
+      // Parsers signal failure with a null shared_ptr, which still
+      // produces an engaged optional - reject it here before it is
+      // queued and dereferenced later.
+      if (not res || not res.value()) {
         // Continue parsing
         return true;
       }
@@ -640,7 +644,12 @@ namespace iroha_cli {
       auto permission = params[1];
       auto grantable = parseGrantablePermission(permission);
       if (not grantable) {
-        std::cout << "Unknown permission '" << permission << "'" << std::endl;
+        std::cout << "Unknown permission '" << permission
+                  << "'. Accepted permissions:";
+        for (const auto &accepted : grantablePermissions()) {
+          std::cout << ' ' << accepted.first;
+        }
+        std::cout << std::endl;
         return nullptr;
       }
       return makeApplier([account_id, permission = *grantable](
@@ -656,7 +665,12 @@ namespace iroha_cli {
       auto permission = params[1];
       auto grantable = parseGrantablePermission(permission);
       if (not grantable) {
-        std::cout << "Unknown permission '" << permission << "'" << std::endl;
+        std::cout << "Unknown permission '" << permission
+                  << "'. Accepted permissions:";
+        for (const auto &accepted : grantablePermissions()) {
+          std::cout << ' ' << accepted.first;
+        }
+        std::cout << std::endl;
         return nullptr;
       }
       return makeApplier([account_id, permission = *grantable](
@@ -969,6 +983,22 @@ namespace iroha_cli {
 
     bool InteractiveTransactionCli::parseSaveFile(
         std::vector<std::string> params) {
+      // Forming a transaction
+      auto tx = buildTransaction();
+
+      // Serialize the signed protobuf transaction directly to JSON
+      // BEFORE opening the destination file (ofstream truncates it) and
+      // before clearing the command queue - a failed conversion must not
+      // destroy either. The proto JSON mapping preserves the exact
+      // signed payload (the legacy model converters can reorder role
+      // permissions or drop fields), and the round-trip check rejects
+      // any representation that would not verify the signature.
+      auto json_string = serializeSignedProtoToJson(tx);
+      if (iroha::expected::hasError(json_string)) {
+        std::cout << json_string.assumeError() << std::endl;
+        return true;
+      }
+
       auto path = params[0];
       std::ofstream output_file(path);
       if (not output_file) {
@@ -977,25 +1007,11 @@ namespace iroha_cli {
         return true;
       }
 
-      // Forming a transaction
-      auto tx = buildTransaction();
+      output_file << json_string.assumeValue();
 
       // clear commands so that we can start creating new tx
       commands_.clear();
 
-      // Convert proto transaction back to the model one for JSON output
-      auto model_tx =
-          iroha::model::converters::PbTransactionFactory::deserialize(tx);
-      if (not model_tx) {
-        std::cout << "Cannot serialize transaction" << std::endl;
-        return true;
-      }
-
-      iroha::model::converters::JsonTransactionFactory json_factory;
-      auto json_doc = json_factory.serialize(*model_tx);
-      auto json_string =
-          iroha::model::converters::jsonToString(json_doc);
-      output_file << json_string;
       std::cout << "Successfully saved!" << std::endl;
       printEnd();
       // Stop parsing

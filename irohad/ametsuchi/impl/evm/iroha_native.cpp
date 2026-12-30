@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cctype>
+#include <cstdio>
 #include <functional>
 #include <cstdint>
 #include <map>
@@ -15,6 +16,8 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+#include <google/protobuf/descriptor.h>
+#include <google/protobuf/message.h>
 #include <google/protobuf/util/json_util.h>
 #include <google/protobuf/timestamp.pb.h>
 
@@ -136,13 +139,215 @@ namespace {
   // Small conversion helpers
   // ------------------------------------------------------------------
 
+  // ------------------------------------------------------------------
+  // JSON serialisation compatible with the Go `encoding/json` output
+  // produced by the Burrow implementation: proto field names are emitted
+  // as-is (snake_case, matching the generated Go struct tags), unpopulated
+  // fields are omitted, and oneof members are wrapped in an object keyed
+  // by the PascalCase oneof name containing a single PascalCase field.
+  // ------------------------------------------------------------------
+
+  void appendGoJsonMessage(std::string &out,
+                           const google::protobuf::Message &msg);
+
+  std::string goJsonEscape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 2);
+    out.push_back('"');
+    for (const unsigned char c : s) {
+      switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        case '<': out += "\\u003c"; break;
+        case '>': out += "\\u003e"; break;
+        case '&': out += "\\u0026"; break;
+        default:
+          if (c < 0x20) {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+            out += buf;
+          } else {
+            out.push_back(static_cast<char>(c));
+          }
+      }
+    }
+    out.push_back('"');
+    return out;
+  }
+
+  std::string pascalCase(std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    bool capitalize = true;
+    for (const char c : name) {
+      if (c == '_') {
+        capitalize = true;
+      } else if (capitalize) {
+        out.push_back(static_cast<char>(
+            std::toupper(static_cast<unsigned char>(c))));
+        capitalize = false;
+      } else {
+        out.push_back(c);
+      }
+    }
+    return out;
+  }
+
+  std::string base64Encode(std::string_view data) {
+    static constexpr char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((data.size() + 2) / 3) * 4);
+    for (size_t i = 0; i < data.size(); i += 3) {
+      const uint32_t b0 = static_cast<uint8_t>(data[i]);
+      const uint32_t b1 =
+          i + 1 < data.size() ? static_cast<uint8_t>(data[i + 1]) : 0;
+      const uint32_t b2 =
+          i + 2 < data.size() ? static_cast<uint8_t>(data[i + 2]) : 0;
+      const uint32_t n = (b0 << 16) | (b1 << 8) | b2;
+      out.push_back(kAlphabet[(n >> 18) & 63]);
+      out.push_back(kAlphabet[(n >> 12) & 63]);
+      out.push_back(i + 1 < data.size() ? kAlphabet[(n >> 6) & 63] : '=');
+      out.push_back(i + 2 < data.size() ? kAlphabet[n & 63] : '=');
+    }
+    return out;
+  }
+
+  /// Serialize a single (non-map) field value. `index` is -1 for a
+  /// singular field or the element position for a repeated field.
+  void appendGoJsonScalar(std::string &out,
+                          const google::protobuf::FieldDescriptor *field,
+                          const google::protobuf::Reflection *ref,
+                          const google::protobuf::Message &msg,
+                          int index) {
+    using google::protobuf::FieldDescriptor;
+    const bool rep = index >= 0;
+    switch (field->cpp_type()) {
+      case FieldDescriptor::CPPTYPE_INT32:
+        out += std::to_string(rep ? ref->GetRepeatedInt32(msg, field, index)
+                                  : ref->GetInt32(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_INT64:
+        out += std::to_string(rep ? ref->GetRepeatedInt64(msg, field, index)
+                                  : ref->GetInt64(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_UINT32:
+        out += std::to_string(rep ? ref->GetRepeatedUInt32(msg, field, index)
+                                  : ref->GetUInt32(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_UINT64:
+        out += std::to_string(rep ? ref->GetRepeatedUInt64(msg, field, index)
+                                  : ref->GetUInt64(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_DOUBLE:
+        out += std::to_string(rep ? ref->GetRepeatedDouble(msg, field, index)
+                                  : ref->GetDouble(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_FLOAT:
+        out += std::to_string(rep ? ref->GetRepeatedFloat(msg, field, index)
+                                  : ref->GetFloat(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_BOOL:
+        out += (rep ? ref->GetRepeatedBool(msg, field, index)
+                    : ref->GetBool(msg, field))
+                   ? "true"
+                   : "false";
+        break;
+      case FieldDescriptor::CPPTYPE_ENUM:
+        out += std::to_string(rep ? ref->GetRepeatedEnumValue(msg, field,
+                                                             index)
+                                  : ref->GetEnumValue(msg, field));
+        break;
+      case FieldDescriptor::CPPTYPE_STRING: {
+        const auto v = rep ? ref->GetRepeatedString(msg, field, index)
+                           : ref->GetString(msg, field);
+        if (field->type() == FieldDescriptor::TYPE_BYTES) {
+          out += goJsonEscape(base64Encode(v));
+        } else {
+          out += goJsonEscape(v);
+        }
+        break;
+      }
+      case FieldDescriptor::CPPTYPE_MESSAGE: {
+        const auto &sub = rep
+                              ? ref->GetRepeatedMessage(msg, field, index)
+                              : ref->GetMessage(msg, field);
+        appendGoJsonMessage(out, sub);
+        break;
+      }
+    }
+  }
+
+  /// Serialize one field (name + value) of `msg`.
+  void appendGoJsonField(std::string &out,
+                         const google::protobuf::FieldDescriptor *field,
+                         const google::protobuf::Reflection *ref,
+                         const google::protobuf::Message &msg) {
+    using google::protobuf::FieldDescriptor;
+    const auto append_value = [&](std::string &dst, int index) {
+      appendGoJsonScalar(dst, field, ref, msg, index);
+    };
+
+    if (field->is_map()) {
+      // No Iroha proto uses map fields; emit an empty object for
+      // completeness.
+      out += goJsonEscape(field->name());
+      out += ":{}";
+      return;
+    }
+
+    if (field->is_repeated()) {
+      out += goJsonEscape(field->name());
+      out += ":[";
+      const int size = ref->FieldSize(msg, field);
+      for (int i = 0; i < size; ++i) {
+        if (i) {
+          out += ",";
+        }
+        append_value(out, i);
+      }
+      out += "]";
+      return;
+    }
+
+    out += goJsonEscape(field->name());
+    out += ":";
+    append_value(out, -1);
+  }
+
+  void appendGoJsonMessage(std::string &out,
+                           const google::protobuf::Message &msg) {
+    out += "{";
+    const auto *ref = msg.GetReflection();
+    std::vector<const google::protobuf::FieldDescriptor *> fields;
+    ref->ListFields(msg, &fields);
+    bool first = true;
+    for (const auto *field : fields) {
+      if (!first) {
+        out += ",";
+      }
+      first = false;
+      const auto *oneof = field->real_containing_oneof();
+      if (oneof) {
+        out += goJsonEscape(pascalCase(oneof->name()));
+        out += ":{";
+        out += goJsonEscape(pascalCase(field->name()));
+        out += ":";
+        appendGoJsonScalar(out, field, ref, msg, -1);
+        out += "}";
+      } else {
+        appendGoJsonField(out, field, ref, msg);
+      }
+    }
+    out += "}";
+  }
+
   std::string messageToJson(const google::protobuf::Message &message) {
     std::string out;
-    const auto status = google::protobuf::util::MessageToJsonString(
-        message, &out);
-    if (!status.ok()) {
-      return "{}";
-    }
+    appendGoJsonMessage(out, message);
     return out;
   }
 
@@ -161,8 +366,22 @@ namespace {
     return out;
   }
 
+  /// Scalar arguments (amounts, numbers, booleans, enum names) cannot
+  /// legitimately contain NUL bytes. The Go implementation passed them
+  /// through a NUL-terminated C FFI boundary, so embedded NULs were
+  /// silently dropped; truncate at the first NUL to preserve that
+  /// behaviour for scalar fields while identifier/text fields keep
+  /// their declared length.
+  std::string_view scalarArg(std::string_view s) {
+    if (const auto nul = s.find('\0'); nul != std::string_view::npos) {
+      s = s.substr(0, nul);
+    }
+    return s;
+  }
+
   expected::Result<uint64_t, std::string> parseUint(std::string_view s,
                                                     std::string_view what) {
+    s = scalarArg(s);
     if (s.empty()) {
       return iroha::expected::makeError(
           std::format("{}: empty value", what));
@@ -179,6 +398,7 @@ namespace {
   }
 
   expected::Result<bool, std::string> parseBool(std::string_view s) {
+    s = scalarArg(s);
     if (s == "true" || s == "1" || s == "t" || s == "T" || s == "TRUE" ||
         s == "True") {
       return iroha::expected::makeValue(true);
@@ -321,7 +541,7 @@ namespace {
     m->set_dest_account_id(a[1]);
     m->set_asset_id(a[2]);
     m->set_description(a[3]);
-    m->set_amount(a[4]);
+    m->set_amount(std::string(scalarArg(a[4])));
     auto r = executeCommand(ctx, cmd);
     if (!r.has_value()) {
       return iroha::expected::makeError(r.error());
@@ -356,7 +576,7 @@ namespace {
     iroha::protocol::Command cmd;
     auto *m = cmd.mutable_add_asset_quantity();
     m->set_asset_id(a[0]);
-    m->set_amount(a[1]);
+    m->set_amount(std::string(scalarArg(a[1])));
     auto r = executeCommand(ctx, cmd);
     if (!r.has_value()) {
       return iroha::expected::makeError(r.error());
@@ -373,7 +593,7 @@ namespace {
     iroha::protocol::Command cmd;
     auto *m = cmd.mutable_subtract_asset_quantity();
     m->set_asset_id(a[0]);
-    m->set_amount(a[1]);
+    m->set_amount(std::string(scalarArg(a[1])));
     auto r = executeCommand(ctx, cmd);
     if (!r.has_value()) {
       return iroha::expected::makeError(r.error());
@@ -645,7 +865,8 @@ namespace {
       return e;
     }
     iroha::protocol::GrantablePermission perm;
-    if (!iroha::protocol::GrantablePermission_Parse(a[1], &perm)) {
+    if (!iroha::protocol::GrantablePermission_Parse(
+            std::string(scalarArg(a[1])), &perm)) {
       return iroha::expected::makeError(
           std::format("unknown grantable permission '{}'", a[1]));
     }
@@ -667,7 +888,8 @@ namespace {
       return e;
     }
     iroha::protocol::GrantablePermission perm;
-    if (!iroha::protocol::GrantablePermission_Parse(a[1], &perm)) {
+    if (!iroha::protocol::GrantablePermission_Parse(
+            std::string(scalarArg(a[1])), &perm)) {
       return iroha::expected::makeError(
           std::format("unknown grantable permission '{}'", a[1]));
     }

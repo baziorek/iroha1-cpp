@@ -60,14 +60,10 @@ namespace {
     if (len > data.size() || data_offset + len > data.size()) {
       return iroha::expected::makeError("abi: string data out of bounds");
     }
-    std::string value(data.substr(data_offset, static_cast<size_t>(len)));
-    // The Go implementation passed arguments through the C FFI boundary as
-    // NUL-terminated strings, so embedded NUL bytes (e.g. from padded ABI
-    // encodings) truncated the value. Preserve that behaviour.
-    if (const auto nul = value.find('\0'); nul != std::string::npos) {
-      value.resize(nul);
-    }
-    return iroha::expected::makeValue(std::move(value));
+    // The declared length is authoritative: embedded NUL bytes are
+    // significant data (e.g. account-detail values may contain them).
+    return iroha::expected::makeValue(
+        std::string(data.substr(data_offset, static_cast<size_t>(len))));
   }
 
 }  // namespace

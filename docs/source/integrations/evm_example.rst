@@ -1,4 +1,4 @@
-Examples of How to Use the EVM Integration
+Examples of How to Use HL Burrow EVM
 ====================================
 
 This section demonstrates a few examples of how one can deploy and run smart contracts in an EVM on top of Iroha blockchain.
@@ -228,7 +228,7 @@ Here is a sample code of contact to do so:
 		}
 	}
 
-In the constructor we initialize the EVM address of the `ServiceContract <evm.html#running-native-iroha-commands-in-evm>`_ which exposes multiple APIs to interact with Iroha state.
+In the constructor we initialize the EVM address of the `ServiceContract <burrow.html#running-native-iroha-commands-in-evm>`_ which exposes multiple APIs to interact with Iroha state.
 These APIs can be used to query as well as modify the Iroha state. Most of the Iroha commands and queries have been integrated.
 This contract calls the *getAssetBalance*, *createAccount*, *addAsset* and *transferAsset* methods of the Iroha *ServiceContract* API.
 
@@ -293,4 +293,4 @@ An argument of type string, a dynamic type, is encoded in the following way:
 First we provide the location part of the argument measured in bytes from the start of the arguments block which is then, left padded to 32 bytes. The data part of the argument starts with the length of the byte array in elements, also left padded to 32 bytes. Then UTF-8 encoding of the string, padded on the right to 32 bytes.
 This can be achieved with the help of functions in the example.
 
-For more examples and how the code works, you can visit `here  <https://github.com/baziorek/iroha1-cpp/tree/iroha1-main/example/evm_integration>`_ .
+For more examples and how the code works, you can visit `here  <https://github.com/baziorek/iroha1-cpp/tree/iroha1-main/example/burrow_integration>`_ .
